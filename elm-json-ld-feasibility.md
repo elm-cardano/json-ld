@@ -10,7 +10,7 @@ Build a pure-Elm package that supports JSON-LD parsing, N-Quads serialization, a
 |---|---|---|
 | [`elm/json`](https://package.elm-lang.org/packages/elm/json/latest/) | Standard JSON encoding/decoding | Foundation for parsing JSON-LD documents |
 | [`hereon-mb/elm-rdf`](https://discourse.elm-lang.org/t/new-package-for-working-with-rdf-data/10577) | RDF with Turtle and N-Triples parsers | Partial overlap; no JSON-LD, no canonicalization, no dataset support |
-| [`folkertdev/elm-sha2`](https://github.com/folkertdev/elm-sha2) | Pure Elm SHA-256 and SHA-512 | Required for RDFC-1.0 hashing step |
+| [`elm-cardano/sha2`](https://github.com/elm-cardano/sha2) | Pure Elm SHA-256 and SHA-512 | Required for RDFC-1.0 hashing step |
 
 There is **no existing Elm package for JSON-LD**. The package would be built from scratch.
 
@@ -123,7 +123,7 @@ JSON-LD → expand/flatten → RDF Dataset → RDFC-1.0 → Canonical N-Quads �
 **Elm-specific challenges**:
 
 - **Stateful algorithm** — RDFC-1.0 maintains mutable maps (blank-node-to-quads, hash-to-blank-nodes) and an identifier issuer with an incrementing counter. In pure Elm, this state must be threaded through folds explicitly.
-- **SHA-256 performance** — `folkertdev/elm-sha2` works but is ~5–10x slower than native JS due to Elm's function call overhead. For typical documents with few blank nodes, this is acceptable. Pathological cases with many ambiguous blank nodes could be slow.
+- **SHA-256 performance** — `elm-cardano/sha2` works but is ~2–5x slower than native JS due to Elm's function call overhead. For typical documents with few blank nodes, this is acceptable.
 - **The N-degree step is recursive** — requires careful handling to avoid stack issues on deeply connected blank node clusters.
 
 **Difficulty**: Hard
@@ -235,7 +235,7 @@ All test data is plain text files — no special infrastructure required, just d
 ### Elm Packages
 - [elm/json](https://package.elm-lang.org/packages/elm/json/latest/)
 - [hereon-mb/elm-rdf](https://discourse.elm-lang.org/t/new-package-for-working-with-rdf-data/10577)
-- [folkertdev/elm-sha2](https://github.com/folkertdev/elm-sha2)
+- [elm-cardano/sha2](https://github.com/elm-cardano/sha2)
 
 ### Reference Implementations (Other Languages)
 - [digitalbazaar/jsonld.js](https://github.com/digitalbazaar/jsonld.js) — JavaScript JSON-LD processor
