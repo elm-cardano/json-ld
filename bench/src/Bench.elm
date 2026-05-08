@@ -166,6 +166,7 @@ expandIriContext =
                 , containerMapping = []
                 , protected = False
                 , prefixFlag = False
+                , scopedContext = Nothing
                 }
               )
             , ( "foaf"
@@ -176,6 +177,7 @@ expandIriContext =
                 , containerMapping = []
                 , protected = False
                 , prefixFlag = True
+                , scopedContext = Nothing
                 }
               )
             ]

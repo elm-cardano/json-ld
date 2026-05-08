@@ -223,6 +223,7 @@ expandIriCtx =
                 , containerMapping = []
                 , protected = False
                 , prefixFlag = False
+                , scopedContext = Nothing
                 }
               )
             , ( "foaf"
@@ -233,6 +234,7 @@ expandIriCtx =
                 , containerMapping = []
                 , protected = False
                 , prefixFlag = True
+                , scopedContext = Nothing
                 }
               )
             ]

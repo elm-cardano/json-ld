@@ -27,6 +27,7 @@ type alias TermDefinition =
     , containerMapping : List String
     , protected : Bool
     , prefixFlag : Bool
+    , scopedContext : Maybe Value
     }
 
 
@@ -140,17 +141,38 @@ processContextObject activeContext contextDict =
                     (\( key, _ ) ->
                         not (String.startsWith "@" key)
                     )
+
+        ( simpleTerms, complexTerms ) =
+            List.partition
+                (\( _, val ) ->
+                    case Decode.decodeValue Decode.string val of
+                        Ok _ ->
+                            True
+
+                        Err _ ->
+                            case Decode.decodeValue (Decode.null ()) val of
+                                Ok () ->
+                                    True
+
+                                Err _ ->
+                                    False
+                )
+                termEntries
+
+        foldTerms : List ( String, Value ) -> Result String ActiveContext -> Result String ActiveContext
+        foldTerms entries acc =
+            List.foldl
+                (\( term, definition ) result ->
+                    result
+                        |> Result.andThen
+                            (\ctx ->
+                                createTermDefinition ctx term definition
+                            )
+                )
+                acc
+                entries
     in
-    List.foldl
-        (\( term, definition ) result ->
-            result
-                |> Result.andThen
-                    (\ctx ->
-                        createTermDefinition ctx term definition
-                    )
-        )
-        (Ok ctxWithLang)
-        termEntries
+    foldTerms complexTerms (foldTerms simpleTerms (Ok ctxWithLang))
 
 
 createTermDefinition : ActiveContext -> String -> Value -> Result String ActiveContext
@@ -176,6 +198,7 @@ createTermDefinition activeContext term definition =
                             , containerMapping = []
                             , protected = False
                             , prefixFlag = isPrefixCandidate term
+                            , scopedContext = Nothing
                             }
                     in
                     Ok { activeContext | termDefinitions = Dict.insert term termDef activeContext.termDefinitions }
@@ -285,6 +308,10 @@ createTermDefinitionFromObject activeContext term defDict =
                     )
                 |> Maybe.withDefault []
 
+        scopedContext : Maybe Value
+        scopedContext =
+            Dict.get "@context" defDict
+
         termDef : TermDefinition
         termDef =
             { iriMapping = iriMapping
@@ -294,6 +321,7 @@ createTermDefinitionFromObject activeContext term defDict =
             , containerMapping = containerMapping
             , protected = False
             , prefixFlag = isPrefixCandidate term
+            , scopedContext = scopedContext
             }
     in
     Ok { activeContext | termDefinitions = Dict.insert term termDef activeContext.termDefinitions }

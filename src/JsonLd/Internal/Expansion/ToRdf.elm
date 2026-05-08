@@ -154,15 +154,16 @@ processTypeProperty subject typeVal graphName =
                 _ ->
                     []
     in
-    List.map
-        (\typeIri ->
-            { subject = subject
-            , predicate = rdfType
-            , object = Iri typeIri
-            , graph = graphName
-            }
-        )
-        types
+    types
+        |> List.filter isAbsoluteIri
+        |> List.map
+            (\typeIri ->
+                { subject = subject
+                , predicate = rdfType
+                , object = Iri typeIri
+                , graph = graphName
+                }
+            )
 
 
 processReverseProperty : Term -> JsonValue -> Maybe Term -> BlankNodeState -> ( List Quad, BlankNodeState )
@@ -484,6 +485,11 @@ getSubjectFromQuads quads =
 
         [] ->
             BlankNode "unknown"
+
+
+isAbsoluteIri : String -> Bool
+isAbsoluteIri s =
+    String.contains "://" s || String.startsWith "urn:" s
 
 
 formatDouble : Float -> String

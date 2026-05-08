@@ -387,7 +387,27 @@ expandNodeObject activeContext activeProperty dict =
 
 expandProperty : ActiveContext -> String -> JsonValue -> Result String (List JsonValue)
 expandProperty activeContext originalKey value =
-    expand activeContext (Just originalKey) value
+    let
+        propertyContext : ActiveContext
+        propertyContext =
+            case Context.getTermDefinition originalKey activeContext of
+                Just termDef ->
+                    case termDef.scopedContext of
+                        Just ctxVal ->
+                            case Context.processContext activeContext ctxVal of
+                                Ok ctx ->
+                                    ctx
+
+                                Err _ ->
+                                    activeContext
+
+                        Nothing ->
+                            activeContext
+
+                Nothing ->
+                    activeContext
+    in
+    expand propertyContext (Just originalKey) value
         |> Result.map
             (\expanded ->
                 case expanded of

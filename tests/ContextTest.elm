@@ -259,6 +259,7 @@ contextWithTerm term iri =
                 , containerMapping = []
                 , protected = False
                 , prefixFlag = False
+                , scopedContext = Nothing
                 }
     }
 
