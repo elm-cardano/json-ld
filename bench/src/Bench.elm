@@ -36,6 +36,21 @@ module Bench exposing
     , v1_parse_10
     , v1_parse_100
     , v1_parse_long_literal
+    , v2_classify_array
+    , v2_classify_bool
+    , v2_classify_null
+    , v2_classify_number
+    , v2_classify_object
+    , v2_classify_string
+    , v2_expandIri_compact
+    , v2_expandIri_keyword
+    , v2_expandIri_term
+    , v2_expandIri_vocab
+    , v2_issuer_10
+    , v2_issuer_100
+    , v2_parse_10
+    , v2_parse_100
+    , v2_parse_long_literal
     )
 
 {-| Benchmark functions for json-ld hot paths.
@@ -79,6 +94,10 @@ import V1.ClassifyValue as V1ClassifyValue
 import V1.Context as V1Context
 import V1.IdentifierIssuer as V1Issuer
 import V1.NQuadsParse as V1Parse
+import V2.ClassifyValue as V2ClassifyValue
+import V2.Context as V2Context
+import V2.IdentifierIssuer as V2Issuer
+import V2.NQuadsParse as V2Parse
 
 
 
@@ -331,68 +350,112 @@ canonDatasetCycle =
 -- CLASSIFY VALUE (current)
 
 
-classify_null : () -> JsonValue.JsonType
+classify_null : () -> Int
 classify_null () =
-    JsonValue.classifyValue jsonNull
+    classifyTag (JsonValue.classifyValue jsonNull)
 
 
-classify_string : () -> JsonValue.JsonType
+classify_string : () -> Int
 classify_string () =
-    JsonValue.classifyValue jsonString
+    classifyTag (JsonValue.classifyValue jsonString)
 
 
-classify_number : () -> JsonValue.JsonType
+classify_number : () -> Int
 classify_number () =
-    JsonValue.classifyValue jsonNumber
+    classifyTag (JsonValue.classifyValue jsonNumber)
 
 
-classify_bool : () -> JsonValue.JsonType
+classify_bool : () -> Int
 classify_bool () =
-    JsonValue.classifyValue jsonBool
+    classifyTag (JsonValue.classifyValue jsonBool)
 
 
-classify_array : () -> JsonValue.JsonType
+classify_array : () -> Int
 classify_array () =
-    JsonValue.classifyValue jsonArray
+    classifyTag (JsonValue.classifyValue jsonArray)
 
 
-classify_object : () -> JsonValue.JsonType
+classify_object : () -> Int
 classify_object () =
-    JsonValue.classifyValue jsonObject
+    classifyTag (JsonValue.classifyValue jsonObject)
+
+
+classifyTag : JsonValue.JsonType -> Int
+classifyTag jt =
+    case jt of
+        JsonValue.NullValue ->
+            0
+
+        JsonValue.StringValue _ ->
+            1
+
+        JsonValue.NumberValue _ ->
+            2
+
+        JsonValue.BoolValue _ ->
+            3
+
+        JsonValue.ArrayValue _ ->
+            4
+
+        JsonValue.ObjectValue _ ->
+            5
 
 
 
 -- CLASSIFY VALUE (V1 baseline)
 
 
-v1_classify_null : () -> V1ClassifyValue.JsonType
+v1_classify_null : () -> Int
 v1_classify_null () =
-    V1ClassifyValue.classifyValue jsonNull
+    v1ClassifyTag (V1ClassifyValue.classifyValue jsonNull)
 
 
-v1_classify_string : () -> V1ClassifyValue.JsonType
+v1_classify_string : () -> Int
 v1_classify_string () =
-    V1ClassifyValue.classifyValue jsonString
+    v1ClassifyTag (V1ClassifyValue.classifyValue jsonString)
 
 
-v1_classify_number : () -> V1ClassifyValue.JsonType
+v1_classify_number : () -> Int
 v1_classify_number () =
-    V1ClassifyValue.classifyValue jsonNumber
+    v1ClassifyTag (V1ClassifyValue.classifyValue jsonNumber)
 
 
-v1_classify_bool : () -> V1ClassifyValue.JsonType
+v1_classify_bool : () -> Int
 v1_classify_bool () =
-    V1ClassifyValue.classifyValue jsonBool
+    v1ClassifyTag (V1ClassifyValue.classifyValue jsonBool)
 
 
-v1_classify_array : () -> V1ClassifyValue.JsonType
+v1_classify_array : () -> Int
 v1_classify_array () =
-    V1ClassifyValue.classifyValue jsonArray
+    v1ClassifyTag (V1ClassifyValue.classifyValue jsonArray)
 
 
-v1_classify_object : () -> V1ClassifyValue.JsonType
+v1_classify_object : () -> Int
 v1_classify_object () =
-    V1ClassifyValue.classifyValue jsonObject
+    v1ClassifyTag (V1ClassifyValue.classifyValue jsonObject)
+
+
+v1ClassifyTag : V1ClassifyValue.JsonType -> Int
+v1ClassifyTag jt =
+    case jt of
+        V1ClassifyValue.NullValue ->
+            0
+
+        V1ClassifyValue.StringValue _ ->
+            1
+
+        V1ClassifyValue.NumberValue _ ->
+            2
+
+        V1ClassifyValue.BoolValue _ ->
+            3
+
+        V1ClassifyValue.ArrayValue _ ->
+            4
+
+        V1ClassifyValue.ObjectValue _ ->
+            5
 
 
 
@@ -582,3 +645,108 @@ canonicalize_blanks () =
 canonicalize_cycle : () -> String
 canonicalize_cycle () =
     Canonicalize.canonicalize canonDatasetCycle
+
+
+
+-- CLASSIFY VALUE (V2 optimized)
+
+
+v2_classify_null : () -> Int
+v2_classify_null () =
+    classifyTag (V2ClassifyValue.classifyValue jsonNull)
+
+
+v2_classify_string : () -> Int
+v2_classify_string () =
+    classifyTag (V2ClassifyValue.classifyValue jsonString)
+
+
+v2_classify_number : () -> Int
+v2_classify_number () =
+    classifyTag (V2ClassifyValue.classifyValue jsonNumber)
+
+
+v2_classify_bool : () -> Int
+v2_classify_bool () =
+    classifyTag (V2ClassifyValue.classifyValue jsonBool)
+
+
+v2_classify_array : () -> Int
+v2_classify_array () =
+    classifyTag (V2ClassifyValue.classifyValue jsonArray)
+
+
+v2_classify_object : () -> Int
+v2_classify_object () =
+    classifyTag (V2ClassifyValue.classifyValue jsonObject)
+
+
+
+-- NQUADS PARSING (V2 optimized)
+
+
+v2_parse_10 : () -> Result String JsonLd.Rdf.Dataset
+v2_parse_10 () =
+    V2Parse.parse nquads10
+
+
+v2_parse_100 : () -> Result String JsonLd.Rdf.Dataset
+v2_parse_100 () =
+    V2Parse.parse nquads100
+
+
+v2_parse_long_literal : () -> Result String JsonLd.Rdf.Dataset
+v2_parse_long_literal () =
+    V2Parse.parse nquadsLongLiteral
+
+
+
+-- EXPAND IRI (V2 optimized)
+
+
+v2_expandIri_keyword : () -> String
+v2_expandIri_keyword () =
+    V2Context.expandIri expandIriContext "@type" { vocab = True, documentRelative = False }
+
+
+v2_expandIri_term : () -> String
+v2_expandIri_term () =
+    V2Context.expandIri expandIriContext "name" { vocab = True, documentRelative = False }
+
+
+v2_expandIri_compact : () -> String
+v2_expandIri_compact () =
+    V2Context.expandIri expandIriContext "foaf:name" { vocab = True, documentRelative = False }
+
+
+v2_expandIri_vocab : () -> String
+v2_expandIri_vocab () =
+    V2Context.expandIri expandIriContext "unknownTerm" { vocab = True, documentRelative = False }
+
+
+
+-- IDENTIFIER ISSUER (V2 optimized)
+
+
+v2_issuer_10 : () -> List String
+v2_issuer_10 () =
+    v2IssueN (List.take 10 blankNodeIds) (V2Issuer.new "c14n")
+
+
+v2_issuer_100 : () -> List String
+v2_issuer_100 () =
+    v2IssueN blankNodeIds (V2Issuer.new "c14n")
+
+
+v2IssueN : List String -> V2Issuer.IdentifierIssuer -> List String
+v2IssueN ids issuer =
+    case ids of
+        [] ->
+            V2Issuer.issuedOrder issuer
+
+        id :: rest ->
+            let
+                ( _, newIssuer ) =
+                    V2Issuer.getId id issuer
+            in
+            v2IssueN rest newIssuer
