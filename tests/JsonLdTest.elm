@@ -72,13 +72,8 @@ expansionTests =
                             , ( "name", Encode.string "Alice" )
                             ]
                 in
-                case JsonLd.expand input of
-                    Ok _ ->
-                        Expect.fail "Should have rejected remote context"
-
-                    Err err ->
-                        String.contains "Remote context" err
-                            |> Expect.equal True
+                JsonLd.expand input
+                    |> Expect.equal (Err "Remote context URLs are not supported: http://schema.org/")
         , test "expand with @base" <|
             \_ ->
                 let
@@ -129,7 +124,7 @@ expansionTests =
                 JsonLd.expand input
                     |> Result.map (Encode.encode 0)
                     |> Expect.equal (Ok """{"http://xmlns.com/foaf/0.1/name":[{"@value":"Alice"}]}""")
-        , test "expand with @set merges contents" <|
+        , test "expand with @set unwraps contents" <|
             \_ ->
                 let
                     input =
@@ -147,17 +142,9 @@ expansionTests =
                               )
                             ]
                 in
-                case JsonLd.expand input of
-                    Ok expanded ->
-                        let
-                            str =
-                                Encode.encode 0 expanded
-                        in
-                        (String.contains "\"a\"" str && String.contains "\"b\"" str)
-                            |> Expect.equal True
-
-                    Err err ->
-                        Expect.fail err
+                JsonLd.expand input
+                    |> Result.map (Encode.encode 0)
+                    |> Expect.equal (Ok """{"@id":"http://example.org/s","http://example.org/p":[{"@value":"a"},{"@value":"b"}]}""")
         , test "null context resets active context" <|
             \_ ->
                 let
@@ -184,17 +171,9 @@ expansionTests =
                             , ( "name", Encode.string "Alice" )
                             ]
                 in
-                case JsonLd.expand input of
-                    Ok expanded ->
-                        let
-                            str =
-                                Encode.encode 0 expanded
-                        in
-                        String.contains "http://schema.org/name" str
-                            |> Expect.equal True
-
-                    Err err ->
-                        Expect.fail err
+                JsonLd.expand input
+                    |> Result.map (Encode.encode 0)
+                    |> Expect.equal (Ok """{"http://schema.org/name":[{"@value":"Alice"}]}""")
         ]
 
 

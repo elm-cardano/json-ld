@@ -377,8 +377,8 @@ buildRelatedHashMap state blankNodeId issuer =
     List.foldl
         (\quad acc ->
             acc
-                |> addRelatedIfBlank state blankNodeId issuer quad quad.subject "s" quad
-                |> addRelatedIfBlank state blankNodeId issuer quad quad.object "o" quad
+                |> addRelatedIfBlank state blankNodeId issuer quad.subject "s" quad
+                |> addRelatedIfBlank state blankNodeId issuer quad.object "o" quad
                 |> addRelatedGraphIfBlank state blankNodeId issuer quad
         )
         Dict.empty
@@ -389,13 +389,12 @@ addRelatedIfBlank :
     State
     -> String
     -> IdentifierIssuer
-    -> Quad
     -> Term
     -> String
     -> Quad
     -> Dict String (List String)
     -> Dict String (List String)
-addRelatedIfBlank state refId issuer quad term position sourceQuad acc =
+addRelatedIfBlank state refId issuer term position sourceQuad acc =
     case term of
         BlankNode label ->
             if label /= refId then

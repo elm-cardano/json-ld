@@ -316,7 +316,7 @@ expandNodeObject activeContext activeProperty dict =
                                 expand activeContext activeProperty value
                                     |> Result.map
                                         (\expanded ->
-                                            mergeExpandedSet expanded acc
+                                            Dict.insert "@set" (ensureArray expanded) acc
                                         )
 
                             else if String.startsWith "@" expandedKey then
@@ -326,7 +326,7 @@ expandNodeObject activeContext activeProperty dict =
                                 Ok acc
 
                             else
-                                expandProperty activeContext expandedKey key value
+                                expandProperty activeContext key value
                                     |> Result.map
                                         (\expandedValues ->
                                             case expandedValues of
@@ -364,12 +364,17 @@ expandNodeObject activeContext activeProperty dict =
                     Encode.null
 
                 else
-                    Encode.object (Dict.toList resultDict)
+                    case Dict.get "@set" resultDict of
+                        Just setValue ->
+                            setValue
+
+                        Nothing ->
+                            Encode.object (Dict.toList resultDict)
             )
 
 
-expandProperty : ActiveContext -> String -> String -> Value -> Result String (List Value)
-expandProperty activeContext expandedKey originalKey value =
+expandProperty : ActiveContext -> String -> Value -> Result String (List Value)
+expandProperty activeContext originalKey value =
     expand activeContext (Just originalKey) value
         |> Result.map
             (\expanded ->
@@ -459,56 +464,6 @@ expandReverseProperty activeContext value =
             Err "@reverse value must be an object"
 
 
-mergeExpandedSet : Value -> Dict String Value -> Dict String Value
-mergeExpandedSet expanded acc =
-    case classifyValue expanded of
-        ArrayValue items ->
-            List.foldl
-                (\item a ->
-                    case classifyValue item of
-                        ObjectValue itemDict ->
-                            Dict.foldl
-                                (\k v d ->
-                                    let
-                                        existing =
-                                            Dict.get k d
-                                                |> Maybe.map valueToList
-                                                |> Maybe.withDefault []
-
-                                        new =
-                                            valueToList v
-                                    in
-                                    Dict.insert k (Encode.list identity (existing ++ new)) d
-                                )
-                                a
-                                itemDict
-
-                        _ ->
-                            a
-                )
-                acc
-                items
-
-        ObjectValue objDict ->
-            Dict.foldl
-                (\k v d ->
-                    let
-                        existing =
-                            Dict.get k d
-                                |> Maybe.map valueToList
-                                |> Maybe.withDefault []
-
-                        new =
-                            valueToList v
-                    in
-                    Dict.insert k (Encode.list identity (existing ++ new)) d
-                )
-                acc
-                objDict
-
-        _ ->
-            acc
-
 
 
 -- HELPERS
@@ -529,9 +484,9 @@ ensureArray value =
 
 valueToList : Value -> List Value
 valueToList value =
-    case Decode.decodeValue (Decode.list Decode.value) value of
-        Ok list ->
+    case classifyValue value of
+        ArrayValue list ->
             list
 
-        Err _ ->
+        _ ->
             [ value ]
