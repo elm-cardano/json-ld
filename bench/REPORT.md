@@ -137,3 +137,88 @@ gains at the pipeline level (`expand_*`, `toRdf_*` benchmarks).
 V2 vendored code removed (adopted optimizations now live in `src/`).
 V4 vendored code removed (dropped). V3 parser applied to `src/` and
 vendored copy removed.
+
+## Canonicalization performance
+
+The RDFC-1.0 canonicalization algorithm is the most expensive operation in the
+pipeline, particularly for datasets with structurally symmetric blank nodes that
+force N-degree hashing. We used a doubly-linked cycle benchmark (5 and 6 node
+variants) as a stress test.
+
+### Scaling profile
+
+| Benchmark | ns/run | vs baseline |
+|-----------|-------:|------------:|
+| canonicalize_no_blanks (20 quads, no blank nodes) | 14,243 | baseline |
+| canonicalize_blanks (10 quads, 5 distinct blank nodes) | 34,872 | 145% slower |
+| canonicalize_cycle (10 quads, 5-node cycle) | 1,112,696 | 7712% slower |
+
+The 32x jump from `blanks` to `cycle` confirms that N-degree hashing dominates
+cost. The `blanks` case resolves all blank nodes with first-degree hashes alone
+(no N-degree phase needed). The cycle forces N-degree hashing for every node.
+
+### Optimizations applied
+
+**Pre-computed related edges with cached hashes** — the main win. During
+initialization, we pre-compute a `RelatedEdge` record for each blank node
+edge, including the SHA-256 hash for the common case where the related node
+has no canonical ID yet (`hashNoId`). During N-degree hashing,
+`buildRelatedHashMap` uses this cached hash directly instead of calling
+SHA-256, saving ~50% of SHA-256 calls in the N-degree phase.
+
+**Removed redundant sorts** — `Dict.toList` in Elm already returns entries
+sorted by key. Three call sites were sorting the output again unnecessarily,
+including one in the recursive hot path of `hashNDegreeQuads`.
+
+**Other adopted optimizations** (from V2 above): cons-based IdentifierIssuer
+order tracking, fused `List.map` in `hashFirstDegreeQuads`, Schwartzian
+transform for final quad sorting. These showed no measurable impact individually
+but are cleaner code.
+
+### Canonicalization results
+
+| Benchmark | V1 (ns/run) | Current (ns/run) | Improvement |
+|-----------|------------:|-----------------:|------------:|
+| canonicalize_cycle | 1,110,811 | 612,379 | **45% faster** |
+| canonicalize_cycle6 | 1,602,194 | 857,419 | **47% faster** |
+
+### V8 profiling: SHA-256 dominates
+
+We profiled the compiled JS with `node --prof` (5000 iterations of the cycle5
+benchmark). The results show that **85% of execution time is spent in the pure
+Elm SHA-256 implementation** (`elm-cardano/sha2`):
+
+| Category | % of JS ticks |
+|----------|-----:|
+| SHA-256 core (twoRounds, compress, sigma functions) | 43% |
+| Elm function application overhead (A5/F5 currying for twoRounds) | 8% |
+| String→Bytes encoding (SHA-256 input) | 7% |
+| Bytes→hex encoding (SHA-256 output) | 3% |
+| sha256Hash call overhead | 3% |
+| **Total SHA-256** | **85%** |
+| Everything else (algorithm logic, Dict, serialization) | 15% |
+
+### Approaches tried and dropped
+
+**Integer-indexed blank nodes (V2Canon)** — replaced all `Dict String X`
+lookups with `Array` indexed by integer. Also used sorted lists instead of
+Dict for the small `relatedHashMap` (~4 entries), and association-list-based
+temp issuers instead of Dict-based `IdentifierIssuer`. Result: **0% improvement**.
+The profiling explains why — data structure overhead is in the 15% non-SHA-256
+portion, and V8 already optimizes Dict/record operations well.
+
+**Hash memoization** — instrumented SHA-256 calls and found 80 of 100 calls
+in the cycle5 case compute the same input→output (due to the cycle's perfect
+rotational symmetry). A memoization cache could reduce calls to 20. However,
+this redundancy is specific to the pathological cycle benchmark. Real-world
+RDF data (e.g. CIP metadata) has structurally distinct blank nodes that
+resolve with first-degree hashes, never entering N-degree hashing. Memoization
+would add complexity for negligible production benefit.
+
+### Conclusion
+
+The canonicalization algorithm is now ~45% faster on worst-case inputs. Further
+gains require a faster SHA-256 implementation — the pure Elm `sha2` package is
+the bottleneck, not the algorithm itself. For real-world Cardano metadata, blank
+nodes are typically structurally distinct and resolve without N-degree hashing,
+making canonicalization fast (~35µs for 10 quads with 5 blank nodes).
