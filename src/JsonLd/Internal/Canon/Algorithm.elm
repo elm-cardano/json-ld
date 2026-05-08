@@ -13,11 +13,20 @@ type alias CanonicalizationResult =
     }
 
 
+type alias RelatedEdge =
+    { relatedId : String
+    , hashPrefix : String
+    , hashNoId : String
+    }
+
+
 type alias State =
     { blankNodeToQuads : Dict String (List Quad)
     , hashToBlankNodes : Dict String (List String)
     , canonicalIssuer : IdentifierIssuer
     , hashAlgorithm : String -> String
+    , firstDegreeHashes : Dict String String
+    , relatedEdges : Dict String (List RelatedEdge)
     }
 
 
@@ -36,9 +45,13 @@ canonicalize hashAlgorithm dataset =
         stateWithHashes =
             computeFirstDegreeHashes state
 
+        stateWithEdges : State
+        stateWithEdges =
+            computeRelatedEdges stateWithHashes
+
         stateAfterUnique : State
         stateAfterUnique =
-            assignUniqueHashes stateWithHashes
+            assignUniqueHashes stateWithEdges
 
         nonUniqueCount : Int
         nonUniqueCount =
@@ -53,8 +66,16 @@ canonicalize hashAlgorithm dataset =
             (\( stateAfterNDegree, _ ) ->
                 { dataset =
                     dataset
-                        |> List.map (replaceBlankNodesInQuad stateAfterNDegree.canonicalIssuer)
-                        |> List.sortBy Serialize.serializeQuad
+                        |> List.map
+                            (\q ->
+                                let
+                                    replaced =
+                                        replaceBlankNodesInQuad stateAfterNDegree.canonicalIssuer q
+                                in
+                                ( Serialize.serializeQuad replaced, replaced )
+                            )
+                        |> List.sortBy Tuple.first
+                        |> List.map Tuple.second
                 , issuerMap =
                     buildIssuerMap stateAfterNDegree.canonicalIssuer
                 }
@@ -76,6 +97,8 @@ initialize hashAlgorithm dataset =
     , hashToBlankNodes = Dict.empty
     , canonicalIssuer = Issuer.new "c14n"
     , hashAlgorithm = hashAlgorithm
+    , firstDegreeHashes = Dict.empty
+    , relatedEdges = Dict.empty
     }
 
 
@@ -126,25 +149,26 @@ computeFirstDegreeHashes state =
         blankNodeIds =
             Dict.keys state.blankNodeToQuads
 
-        hashToBlankNodes : Dict String (List String)
-        hashToBlankNodes =
+        ( hashToBlankNodes, firstDegreeHashes ) =
             List.foldl
-                (\bnId acc ->
+                (\bnId ( h2bn, fdh ) ->
                     let
                         hash : String
                         hash =
                             hashFirstDegreeQuads state bnId
                     in
-                    Dict.update hash
+                    ( Dict.update hash
                         (\existing ->
                             Just (bnId :: Maybe.withDefault [] existing)
                         )
-                        acc
+                        h2bn
+                    , Dict.insert bnId hash fdh
+                    )
                 )
-                Dict.empty
+                ( Dict.empty, Dict.empty )
                 blankNodeIds
     in
-    { state | hashToBlankNodes = hashToBlankNodes }
+    { state | hashToBlankNodes = hashToBlankNodes, firstDegreeHashes = firstDegreeHashes }
 
 
 hashFirstDegreeQuads : State -> String -> String
@@ -158,8 +182,7 @@ hashFirstDegreeQuads state refBlankNodeId =
         nquads : String
         nquads =
             quads
-                |> List.map (substituteFirstDegree refBlankNodeId)
-                |> List.map Serialize.serializeQuad
+                |> List.map (\q -> Serialize.serializeQuad (substituteFirstDegree refBlankNodeId q))
                 |> List.sort
                 |> String.concat
     in
@@ -190,6 +213,75 @@ substituteTermFirstDegree refId term =
 
 
 
+computeRelatedEdges : State -> State
+computeRelatedEdges state =
+    { state
+        | relatedEdges =
+            Dict.map (\bnId quads -> List.foldl (collectQuadEdges state bnId) [] quads)
+                state.blankNodeToQuads
+    }
+
+
+collectQuadEdges : State -> String -> Quad -> List RelatedEdge -> List RelatedEdge
+collectQuadEdges state refId quad acc =
+    acc
+        |> addTermEdge state refId quad.subject "s" quad.predicate
+        |> addTermEdge state refId quad.object "o" quad.predicate
+        |> addGraphTermEdge state refId quad.graph
+
+
+addTermEdge : State -> String -> Term -> String -> String -> List RelatedEdge -> List RelatedEdge
+addTermEdge state refId term position predicate acc =
+    case term of
+        BlankNode label ->
+            if label /= refId then
+                makeEdge state label position predicate :: acc
+
+            else
+                acc
+
+        _ ->
+            acc
+
+
+addGraphTermEdge : State -> String -> Maybe Term -> List RelatedEdge -> List RelatedEdge
+addGraphTermEdge state refId graph acc =
+    case graph of
+        Just (BlankNode label) ->
+            if label /= refId then
+                makeEdge state label "g" "" :: acc
+
+            else
+                acc
+
+        _ ->
+            acc
+
+
+makeEdge : State -> String -> String -> String -> RelatedEdge
+makeEdge state relatedId position predicate =
+    let
+        hashPrefix : String
+        hashPrefix =
+            if position /= "g" then
+                position ++ "<" ++ predicate ++ ">"
+
+            else
+                position
+    in
+    { relatedId = relatedId
+    , hashPrefix = hashPrefix
+    , hashNoId =
+        state.hashAlgorithm
+            (hashPrefix
+                ++ (Dict.get relatedId state.firstDegreeHashes
+                        |> Maybe.withDefault ""
+                   )
+            )
+    }
+
+
+
 -- STEP 4: ASSIGN UNIQUE HASHES
 
 
@@ -199,7 +291,6 @@ assignUniqueHashes state =
         sortedHashes : List ( String, List String )
         sortedHashes =
             Dict.toList state.hashToBlankNodes
-                |> List.sortBy Tuple.first
     in
     List.foldl
         (\( hash, bnIds ) accState ->
@@ -235,7 +326,6 @@ assignNDegreeHashes state budget =
         sortedHashes : List ( String, List String )
         sortedHashes =
             Dict.toList state.hashToBlankNodes
-                |> List.sortBy Tuple.first
     in
     foldResult
         (\( _, bnIds ) ( accState, calls ) ->
@@ -311,7 +401,6 @@ hashNDegreeQuads state blankNodeId issuer remainingCalls =
             sortedHashes : List ( String, List String )
             sortedHashes =
                 Dict.toList relatedHashMap
-                    |> List.sortBy Tuple.first
         in
         foldResult
             (\( relatedHash, blankNodeList ) ( accParts, accIssuer, accCalls ) ->
@@ -435,101 +524,31 @@ tryPermutation state perm issuer remainingCalls bestPath =
 
 buildRelatedHashMap : State -> String -> IdentifierIssuer -> Dict String (List String)
 buildRelatedHashMap state blankNodeId issuer =
-    let
-        quads : List Quad
-        quads =
-            Dict.get blankNodeId state.blankNodeToQuads
-                |> Maybe.withDefault []
-    in
-    List.foldl
-        (\quad acc ->
-            acc
-                |> addRelatedIfBlank state blankNodeId issuer quad.subject "s" quad
-                |> addRelatedIfBlank state blankNodeId issuer quad.object "o" quad
-                |> addRelatedGraphIfBlank state blankNodeId issuer quad
-        )
-        Dict.empty
-        quads
+    case Dict.get blankNodeId state.relatedEdges of
+        Nothing ->
+            Dict.empty
 
+        Just edges ->
+            List.foldl
+                (\edge acc ->
+                    let
+                        hash : String
+                        hash =
+                            case Issuer.getExistingId edge.relatedId issuer of
+                                Just canonId ->
+                                    state.hashAlgorithm (edge.hashPrefix ++ canonId)
 
-addRelatedIfBlank :
-    State
-    -> String
-    -> IdentifierIssuer
-    -> Term
-    -> String
-    -> Quad
-    -> Dict String (List String)
-    -> Dict String (List String)
-addRelatedIfBlank state refId issuer term position sourceQuad acc =
-    case term of
-        BlankNode label ->
-            if label /= refId then
-                let
-                    hash : String
-                    hash =
-                        hashRelatedBlankNode state label sourceQuad issuer position
-                in
-                Dict.update hash
-                    (\existing ->
-                        Just (label :: Maybe.withDefault [] existing)
-                    )
-                    acc
-
-            else
-                acc
-
-        _ ->
-            acc
-
-
-addRelatedGraphIfBlank : State -> String -> IdentifierIssuer -> Quad -> Dict String (List String) -> Dict String (List String)
-addRelatedGraphIfBlank state refId issuer quad acc =
-    case quad.graph of
-        Just (BlankNode label) ->
-            if label /= refId then
-                let
-                    hash : String
-                    hash =
-                        hashRelatedBlankNode state label quad issuer "g"
-                in
-                Dict.update hash
-                    (\existing ->
-                        Just (label :: Maybe.withDefault [] existing)
-                    )
-                    acc
-
-            else
-                acc
-
-        _ ->
-            acc
-
-
-hashRelatedBlankNode : State -> String -> Quad -> IdentifierIssuer -> String -> String
-hashRelatedBlankNode state relatedId quad issuer position =
-    let
-        identifierPart : String
-        identifierPart =
-            case Issuer.getExistingId relatedId issuer of
-                Just canonId ->
-                    canonId
-
-                Nothing ->
-                    hashFirstDegreeQuads state relatedId
-
-        input : String
-        input =
-            position
-                ++ (if position /= "g" then
-                        "<" ++ quad.predicate ++ ">"
-
-                    else
-                        ""
-                   )
-                ++ identifierPart
-    in
-    state.hashAlgorithm input
+                                Nothing ->
+                                    edge.hashNoId
+                    in
+                    Dict.update hash
+                        (\existing ->
+                            Just (edge.relatedId :: Maybe.withDefault [] existing)
+                        )
+                        acc
+                )
+                Dict.empty
+                edges
 
 
 

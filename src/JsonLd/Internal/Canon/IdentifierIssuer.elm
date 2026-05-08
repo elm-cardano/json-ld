@@ -46,7 +46,7 @@ getId existingId (IdentifierIssuer state) =
                 { state
                     | counter = state.counter + 1
                     , issued = Dict.insert existingId newId state.issued
-                    , order = state.order ++ [ existingId ]
+                    , order = existingId :: state.order
                 }
             )
 
@@ -63,4 +63,4 @@ getExistingId existingId (IdentifierIssuer state) =
 
 issuedOrder : IdentifierIssuer -> List String
 issuedOrder (IdentifierIssuer state) =
-    state.order
+    List.reverse state.order

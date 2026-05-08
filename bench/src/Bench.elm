@@ -1,6 +1,7 @@
 module Bench exposing
     ( canonicalize_blanks
     , canonicalize_cycle
+    , canonicalize_cycle6
     , canonicalize_no_blanks
     , classify_array
     , classify_bool
@@ -21,6 +22,10 @@ module Bench exposing
     , parse_long_literal
     , toRdf_20
     , toRdf_100
+    , v1_canonicalize_blanks
+    , v1_canonicalize_cycle
+    , v1_canonicalize_cycle6
+    , v1_canonicalize_no_blanks
     , v1_classify_array
     , v1_classify_bool
     , v1_classify_null
@@ -59,8 +64,12 @@ elm-bench -f Bench.expandIri_keyword -f Bench.v1_expandIri_keyword "()"
 # IdentifierIssuer
 elm-bench -f Bench.issuer_100 -f Bench.v1_issuer_100 "()"
 
-# Canonicalization (full pipeline, no V1 comparison)
-elm-bench -f Bench.canonicalize_blanks -f Bench.canonicalize_cycle "()"
+# Canonicalization
+elm-bench -f Bench.canonicalize_cycle6 -f Bench.v1_canonicalize_cycle6 "()"
+elm-bench -f Bench.canonicalize_cycle -f Bench.v1_canonicalize_cycle "()"
+
+# Canonicalization scaling
+elm-bench -f Bench.canonicalize_no_blanks -f Bench.canonicalize_blanks -f Bench.canonicalize_cycle -f Bench.canonicalize_cycle6 "()"
 ```
 
 -}
@@ -75,10 +84,13 @@ import JsonLd.Internal.Expansion.ToRdf as ToRdf
 import JsonLd.Internal.JsonValue as JsonValue exposing (JsonValue(..))
 import JsonLd.Internal.NQuads.Parse as Parse
 import JsonLd.Rdf exposing (Term(..), xsdString)
+import SHA256
 import V1.ClassifyValue as V1ClassifyValue
 import V1.Context as V1Context
 import V1.IdentifierIssuer as V1Issuer
 import V1.NQuadsParse as V1Parse
+import V1Canon.Algorithm as V1Algorithm
+import JsonLd.Internal.NQuads.Serialize as Serialize
 
 
 -- PRE-BUILT INPUTS
@@ -333,6 +345,23 @@ canonDatasetCycle =
     , { subject = BlankNode "c", predicate = "http://example.org/prev", object = BlankNode "b", graph = Nothing }
     , { subject = BlankNode "d", predicate = "http://example.org/prev", object = BlankNode "c", graph = Nothing }
     , { subject = BlankNode "e", predicate = "http://example.org/prev", object = BlankNode "d", graph = Nothing }
+    ]
+
+
+canonDatasetCycle6 : JsonLd.Rdf.Dataset
+canonDatasetCycle6 =
+    [ { subject = BlankNode "a", predicate = "http://example.org/next", object = BlankNode "b", graph = Nothing }
+    , { subject = BlankNode "b", predicate = "http://example.org/next", object = BlankNode "c", graph = Nothing }
+    , { subject = BlankNode "c", predicate = "http://example.org/next", object = BlankNode "d", graph = Nothing }
+    , { subject = BlankNode "d", predicate = "http://example.org/next", object = BlankNode "e", graph = Nothing }
+    , { subject = BlankNode "e", predicate = "http://example.org/next", object = BlankNode "f", graph = Nothing }
+    , { subject = BlankNode "f", predicate = "http://example.org/next", object = BlankNode "a", graph = Nothing }
+    , { subject = BlankNode "a", predicate = "http://example.org/prev", object = BlankNode "f", graph = Nothing }
+    , { subject = BlankNode "b", predicate = "http://example.org/prev", object = BlankNode "a", graph = Nothing }
+    , { subject = BlankNode "c", predicate = "http://example.org/prev", object = BlankNode "b", graph = Nothing }
+    , { subject = BlankNode "d", predicate = "http://example.org/prev", object = BlankNode "c", graph = Nothing }
+    , { subject = BlankNode "e", predicate = "http://example.org/prev", object = BlankNode "d", graph = Nothing }
+    , { subject = BlankNode "f", predicate = "http://example.org/prev", object = BlankNode "e", graph = Nothing }
     ]
 
 
@@ -619,7 +648,7 @@ toRdf_100 () =
 
 
 
--- CANONICALIZATION (full pipeline, current only)
+-- CANONICALIZATION (current, optimized)
 
 
 canonicalize_no_blanks : () -> String
@@ -638,6 +667,51 @@ canonicalize_cycle : () -> String
 canonicalize_cycle () =
     Canonicalize.canonicalize canonDatasetCycle
         |> Result.withDefault ""
+
+
+canonicalize_cycle6 : () -> String
+canonicalize_cycle6 () =
+    Canonicalize.canonicalize canonDatasetCycle6
+        |> Result.withDefault ""
+
+
+
+-- CANONICALIZATION (V1 baseline, pre-optimization)
+
+
+sha256Hash : String -> String
+sha256Hash input =
+    SHA256.fromString input |> SHA256.toHex
+
+
+v1Canonicalize : JsonLd.Rdf.Dataset -> String
+v1Canonicalize dataset =
+    V1Algorithm.canonicalize sha256Hash dataset
+        |> Result.map (\result -> Serialize.serialize result.dataset)
+        |> Result.withDefault ""
+
+
+v1_canonicalize_no_blanks : () -> String
+v1_canonicalize_no_blanks () =
+    v1Canonicalize canonDatasetNoBlanks
+
+
+v1_canonicalize_blanks : () -> String
+v1_canonicalize_blanks () =
+    v1Canonicalize canonDatasetBlanks
+
+
+v1_canonicalize_cycle : () -> String
+v1_canonicalize_cycle () =
+    v1Canonicalize canonDatasetCycle
+
+
+v1_canonicalize_cycle6 : () -> String
+v1_canonicalize_cycle6 () =
+    v1Canonicalize canonDatasetCycle6
+
+
+
 
 
 

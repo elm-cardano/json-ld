@@ -189,6 +189,43 @@ w3cTests =
             \_ ->
                 parseAndCanonicalize "_:e1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"1\" .\n_:e1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:e2 .\n_:e2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"2\" .\n_:e2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:e3 .\n_:e3 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"3\" .\n_:e3 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .\n_:e0 <http://example.org/test#property1> _:e1 .\n_:e4 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"4\" .\n_:e4 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:e5 .\n_:e5 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"5\" .\n_:e5 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:e6 .\n_:e6 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"6\" .\n_:e6 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .\n_:e0 <http://example.org/test#property2> _:e4 .\n"
                     |> Expect.equal (Ok "_:c14n0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"3\" .\n_:c14n0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .\n_:c14n1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"6\" .\n_:c14n1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .\n_:c14n2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"1\" .\n_:c14n2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:c14n5 .\n_:c14n3 <http://example.org/test#property1> _:c14n2 .\n_:c14n3 <http://example.org/test#property2> _:c14n6 .\n_:c14n4 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"5\" .\n_:c14n4 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:c14n1 .\n_:c14n5 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"2\" .\n_:c14n5 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:c14n0 .\n_:c14n6 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"4\" .\n_:c14n6 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:c14n4 .\n")
+        , test "6-node cycle" <|
+            \_ ->
+                let
+                    input : String
+                    input =
+                        String.concat
+                            [ "_:e0 <http://example.org/next> _:e1 .\n"
+                            , "_:e1 <http://example.org/next> _:e2 .\n"
+                            , "_:e2 <http://example.org/next> _:e3 .\n"
+                            , "_:e3 <http://example.org/next> _:e4 .\n"
+                            , "_:e4 <http://example.org/next> _:e5 .\n"
+                            , "_:e5 <http://example.org/next> _:e0 .\n"
+                            , "_:e0 <http://example.org/prev> _:e5 .\n"
+                            , "_:e1 <http://example.org/prev> _:e0 .\n"
+                            , "_:e2 <http://example.org/prev> _:e1 .\n"
+                            , "_:e3 <http://example.org/prev> _:e2 .\n"
+                            , "_:e4 <http://example.org/prev> _:e3 .\n"
+                            , "_:e5 <http://example.org/prev> _:e4 .\n"
+                            ]
+                in
+                case parseAndCanonicalize input of
+                    Err e ->
+                        Expect.fail ("Canonicalization failed: " ++ e)
+
+                    Ok output ->
+                        let
+                            lines =
+                                String.lines output |> List.filter (not << String.isEmpty)
+
+                            allCanonical =
+                                List.all (\l -> String.startsWith "_:c14n" l) lines
+                        in
+                        Expect.all
+                            [ \_ -> List.length lines |> Expect.equal 12
+                            , \_ -> allCanonical |> Expect.equal True
+                            ]
+                            ()
         , test "test057 - named graph with blank nodes" <|
             \_ ->
                 parseAndCanonicalize "_:b1 <http://xmlns.com/foaf/0.1/homepage> <http://manu.sporny.org/> _:g .\n_:b1 <http://xmlns.com/foaf/0.1/name> \"Manu Sporny\" _:g .\n"
