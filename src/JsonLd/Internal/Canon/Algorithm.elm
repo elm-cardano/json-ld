@@ -132,7 +132,7 @@ computeFirstDegreeHashes state =
                     in
                     Dict.update hash
                         (\existing ->
-                            Just (Maybe.withDefault [] existing ++ [ bnId ])
+                            Just (bnId :: Maybe.withDefault [] existing)
                         )
                         acc
                 )
@@ -302,18 +302,22 @@ hashNDegreeQuads state blankNodeId issuer =
             Dict.toList relatedHashMap
                 |> List.sortBy Tuple.first
 
-        ( dataToHash, finalIssuer ) =
+        ( revParts, finalIssuer ) =
             List.foldl
-                (\( relatedHash, blankNodeList ) ( accData, accIssuer ) ->
+                (\( relatedHash, blankNodeList ) ( accParts, accIssuer ) ->
                     let
                         permResults : PermResult
                         permResults =
                             tryPermutations state blankNodeList accIssuer
                     in
-                    ( accData ++ relatedHash ++ permResults.path, permResults.issuer )
+                    ( permResults.path :: relatedHash :: accParts, permResults.issuer )
                 )
-                ( "", issuer )
+                ( [], issuer )
                 sortedHashes
+
+        dataToHash : String
+        dataToHash =
+            String.concat (List.reverse revParts)
     in
     { hash = state.hashAlgorithm dataToHash
     , issuer = finalIssuer
@@ -427,7 +431,7 @@ addRelatedIfBlank state refId issuer term position sourceQuad acc =
                 in
                 Dict.update hash
                     (\existing ->
-                        Just (Maybe.withDefault [] existing ++ [ label ])
+                        Just (label :: Maybe.withDefault [] existing)
                     )
                     acc
 
@@ -450,7 +454,7 @@ addRelatedGraphIfBlank state refId issuer quad acc =
                 in
                 Dict.update hash
                     (\existing ->
-                        Just (Maybe.withDefault [] existing ++ [ label ])
+                        Just (label :: Maybe.withDefault [] existing)
                     )
                     acc
 

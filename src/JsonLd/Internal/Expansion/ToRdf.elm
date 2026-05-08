@@ -21,10 +21,11 @@ toRdf expandedDoc =
                                 ( newQuads, newState ) =
                                     processNode item Nothing state
                             in
-                            ( acc ++ newQuads, newState )
+                            ( newQuads :: acc, newState )
                         )
                         ( [], { counter = 0 } )
                         items
+                        |> Tuple.mapFirst (List.concat << List.reverse)
 
                 JObject _ ->
                     processNode expandedDoc Nothing { counter = 0 }
@@ -85,10 +86,11 @@ processGraphValue graphVal graphLabel state =
                         ( quads, newSt ) =
                             processNode item (Just graphLabel) st
                     in
-                    ( acc ++ quads, newSt )
+                    ( quads :: acc, newSt )
                 )
                 ( [], state )
                 items
+                |> Tuple.mapFirst (List.concat << List.reverse)
 
         _ ->
             processNode graphVal (Just graphLabel) state
@@ -96,38 +98,37 @@ processGraphValue graphVal graphLabel state =
 
 processProperties : Term -> Dict String JsonValue -> Maybe Term -> BlankNodeState -> ( List Quad, BlankNodeState )
 processProperties subject dict graphName state =
-    dict
-        |> Dict.foldl
-            (\property values ( acc, st ) ->
-                if property == "@id" || property == "@context" || property == "@graph" then
-                    ( acc, st )
+    let
+        ( revChunks, finalSt ) =
+            dict
+                |> Dict.foldl
+                    (\property values ( acc, st ) ->
+                        if property == "@id" || property == "@context" || property == "@graph" then
+                            ( acc, st )
 
-                else if property == "@type" then
-                    let
-                        typeQuads : List Quad
-                        typeQuads =
-                            processTypeProperty subject values graphName
-                    in
-                    ( acc ++ typeQuads, st )
+                        else if property == "@type" then
+                            ( processTypeProperty subject values graphName :: acc, st )
 
-                else if property == "@reverse" then
-                    let
-                        ( reverseQuads, newSt ) =
-                            processReverseProperty subject values graphName st
-                    in
-                    ( acc ++ reverseQuads, newSt )
+                        else if property == "@reverse" then
+                            let
+                                ( reverseQuads, newSt ) =
+                                    processReverseProperty subject values graphName st
+                            in
+                            ( reverseQuads :: acc, newSt )
 
-                else if String.startsWith "@" property then
-                    ( acc, st )
+                        else if String.startsWith "@" property then
+                            ( acc, st )
 
-                else
-                    let
-                        ( quads, newSt ) =
-                            processPropertyValues subject property values graphName st
-                    in
-                    ( acc ++ quads, newSt )
-            )
-            ( [], state )
+                        else
+                            let
+                                ( quads, newSt ) =
+                                    processPropertyValues subject property values graphName st
+                            in
+                            ( quads :: acc, newSt )
+                    )
+                    ( [], state )
+    in
+    ( List.concat (List.reverse revChunks), finalSt )
 
 
 processTypeProperty : Term -> JsonValue -> Maybe Term -> List Quad
@@ -170,16 +171,20 @@ processReverseProperty : Term -> JsonValue -> Maybe Term -> BlankNodeState -> ( 
 processReverseProperty subject reverseVal graphName state =
     case reverseVal of
         JObject reverseDict ->
-            reverseDict
-                |> Dict.foldl
-                    (\property values ( acc, st ) ->
-                        let
-                            ( quads, newSt ) =
-                                processReverseValues subject property values graphName st
-                        in
-                        ( acc ++ quads, newSt )
-                    )
-                    ( [], state )
+            let
+                ( revChunks, finalSt ) =
+                    reverseDict
+                        |> Dict.foldl
+                            (\property values ( acc, st ) ->
+                                let
+                                    ( quads, newSt ) =
+                                        processReverseValues subject property values graphName st
+                                in
+                                ( quads :: acc, newSt )
+                            )
+                            ( [], state )
+            in
+            ( List.concat (List.reverse revChunks), finalSt )
 
         _ ->
             ( [], state )
@@ -197,13 +202,12 @@ processReverseValues object property values graphName state =
                     in
                     case itemSubject of
                         Just subj ->
-                            ( acc
-                                ++ [ { subject = subj
-                                     , predicate = property
-                                     , object = object
-                                     , graph = graphName
-                                     }
-                                   ]
+                            ( { subject = subj
+                              , predicate = property
+                              , object = object
+                              , graph = graphName
+                              }
+                                :: acc
                             , newSt
                             )
 
@@ -212,6 +216,7 @@ processReverseValues object property values graphName state =
                 )
                 ( [], state )
                 items
+                |> Tuple.mapFirst List.reverse
 
         _ ->
             ( [], state )
@@ -227,10 +232,11 @@ processPropertyValues subject property values graphName state =
                         ( quads, newSt ) =
                             processPropertyValue subject property item graphName st
                     in
-                    ( acc ++ quads, newSt )
+                    ( quads :: acc, newSt )
                 )
                 ( [], state )
                 items
+                |> Tuple.mapFirst (List.concat << List.reverse)
 
         _ ->
             processPropertyValue subject property values graphName state

@@ -153,18 +153,18 @@ expandArray activeContext activeProperty items =
                                     (\expanded ->
                                         case expanded of
                                             JArray innerItems ->
-                                                acc ++ innerItems
+                                                innerItems :: acc
 
                                             JNull ->
                                                 acc
 
                                             _ ->
-                                                acc ++ [ expanded ]
+                                                [ expanded ] :: acc
                                     )
                         )
             )
             (Ok [])
-        |> Result.map JArray
+        |> Result.map (JArray << List.concat << List.reverse)
 
 
 

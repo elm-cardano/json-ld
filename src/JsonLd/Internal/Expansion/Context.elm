@@ -398,7 +398,7 @@ resolveIri base relative =
         let
             scheme : String
             scheme =
-                String.left (String.indexes ":" base |> List.head |> Maybe.withDefault 0) base
+                String.left (firstIndexOf ':' base |> Maybe.withDefault 0) base
         in
         scheme ++ ":" ++ relative
 
@@ -417,7 +417,7 @@ resolveIri base relative =
         let
             baseUpToLastSlash : String
             baseUpToLastSlash =
-                case String.indexes "/" base |> List.reverse |> List.head of
+                case lastIndexOf '/' base of
                     Just idx ->
                         String.left (idx + 1) base
 
@@ -436,16 +436,49 @@ getAuthority uri =
                 afterScheme =
                     String.dropLeft (idx + 3) uri
             in
-            case String.indexes "/" afterScheme of
-                slashIdx :: _ ->
+            case firstIndexOf '/' afterScheme of
+                Just slashIdx ->
                     String.left (idx + 3 + slashIdx) uri
 
-                [] ->
+                Nothing ->
                     uri
 
         [] ->
             uri
 
+
+firstIndexOf : Char -> String -> Maybe Int
+firstIndexOf target str =
+    firstIndexOfHelp target 0 (String.toList str)
+
+
+firstIndexOfHelp : Char -> Int -> List Char -> Maybe Int
+firstIndexOfHelp target idx chars =
+    case chars of
+        [] ->
+            Nothing
+
+        c :: rest ->
+            if c == target then
+                Just idx
+
+            else
+                firstIndexOfHelp target (idx + 1) rest
+
+
+lastIndexOf : Char -> String -> Maybe Int
+lastIndexOf target str =
+    String.foldl
+        (\c ( i, found ) ->
+            if c == target then
+                ( i + 1, Just i )
+
+            else
+                ( i + 1, found )
+        )
+        ( 0, Nothing )
+        str
+        |> Tuple.second
 
 
 isPrefixCandidate : String -> Bool
