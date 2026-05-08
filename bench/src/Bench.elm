@@ -625,16 +625,19 @@ toRdf_100 () =
 canonicalize_no_blanks : () -> String
 canonicalize_no_blanks () =
     Canonicalize.canonicalize canonDatasetNoBlanks
+        |> Result.withDefault ""
 
 
 canonicalize_blanks : () -> String
 canonicalize_blanks () =
     Canonicalize.canonicalize canonDatasetBlanks
+        |> Result.withDefault ""
 
 
 canonicalize_cycle : () -> String
 canonicalize_cycle () =
     Canonicalize.canonicalize canonDatasetCycle
+        |> Result.withDefault ""
 
 
 

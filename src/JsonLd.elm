@@ -39,7 +39,7 @@ toRdf doc =
 toCanonicalNQuads : Value -> Result String String
 toCanonicalNQuads doc =
     toRdf doc
-        |> Result.map Canonicalize.canonicalize
+        |> Result.andThen Canonicalize.canonicalize
 
 
 {-| Full pipeline with configurable canonicalization options.
@@ -47,4 +47,4 @@ toCanonicalNQuads doc =
 toCanonicalNQuadsWith : Canonicalize.Options -> Value -> Result String String
 toCanonicalNQuadsWith options doc =
     toRdf doc
-        |> Result.map (Canonicalize.canonicalizeWith options)
+        |> Result.andThen (Canonicalize.canonicalizeWith options)

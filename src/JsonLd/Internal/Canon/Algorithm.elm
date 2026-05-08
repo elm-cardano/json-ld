@@ -1,5 +1,6 @@
 module JsonLd.Internal.Canon.Algorithm exposing (CanonicalizationResult, canonicalize)
 
+import Array exposing (Array)
 import Dict exposing (Dict)
 import JsonLd.Internal.Canon.IdentifierIssuer as Issuer exposing (IdentifierIssuer)
 import JsonLd.Internal.NQuads.Serialize as Serialize
@@ -24,7 +25,7 @@ type alias State =
 -- MAIN ALGORITHM
 
 
-canonicalize : (String -> String) -> Dataset -> CanonicalizationResult
+canonicalize : (String -> String) -> Dataset -> Result String CanonicalizationResult
 canonicalize hashAlgorithm dataset =
     let
         state : State
@@ -39,21 +40,25 @@ canonicalize hashAlgorithm dataset =
         stateAfterUnique =
             assignUniqueHashes stateWithHashes
 
-        stateAfterNDegree : State
-        stateAfterNDegree =
-            assignNDegreeHashes stateAfterUnique
+        nonUniqueCount : Int
+        nonUniqueCount =
+            Dict.foldl (\_ bnIds n -> n + List.length bnIds) 0 stateAfterUnique.hashToBlankNodes
 
-        finalDataset : Dataset
-        finalDataset =
-            dataset
-                |> List.map (replaceBlankNodesInQuad stateAfterNDegree.canonicalIssuer)
-                |> List.sortBy Serialize.serializeQuad
-
-        issuerMap : Dict String String
-        issuerMap =
-            buildIssuerMap stateAfterNDegree.canonicalIssuer
+        budget : Int
+        budget =
+            max (nonUniqueCount * nonUniqueCount) 1
     in
-    { dataset = finalDataset, issuerMap = issuerMap }
+    assignNDegreeHashes stateAfterUnique budget
+        |> Result.map
+            (\( stateAfterNDegree, _ ) ->
+                { dataset =
+                    dataset
+                        |> List.map (replaceBlankNodesInQuad stateAfterNDegree.canonicalIssuer)
+                        |> List.sortBy Serialize.serializeQuad
+                , issuerMap =
+                    buildIssuerMap stateAfterNDegree.canonicalIssuer
+                }
+            )
 
 
 
@@ -224,59 +229,56 @@ assignUniqueHashes state =
 -- STEP 5: N-DEGREE HASHING
 
 
-assignNDegreeHashes : State -> State
-assignNDegreeHashes state =
+assignNDegreeHashes : State -> Int -> Result String ( State, Int )
+assignNDegreeHashes state budget =
     let
         sortedHashes : List ( String, List String )
         sortedHashes =
             Dict.toList state.hashToBlankNodes
                 |> List.sortBy Tuple.first
     in
-    List.foldl
-        (\( _, bnIds ) accState ->
-            let
-                hashPathResults : List NDegreeResult
-                hashPathResults =
-                    bnIds
-                        |> List.filterMap
-                            (\bnId ->
-                                if Issuer.hasId bnId accState.canonicalIssuer then
-                                    Nothing
+    foldResult
+        (\( _, bnIds ) ( accState, calls ) ->
+            foldResult
+                (\bnId ( results, c ) ->
+                    if Issuer.hasId bnId accState.canonicalIssuer then
+                        Ok ( results, c )
 
-                                else
-                                    let
-                                        tempIssuer : IdentifierIssuer
-                                        tempIssuer =
-                                            Issuer.new "b"
+                    else
+                        let
+                            tempIssuer : IdentifierIssuer
+                            tempIssuer =
+                                Issuer.new "b"
 
-                                        ( _, tempIssuer2 ) =
-                                            Issuer.getId bnId tempIssuer
-
-                                        result : NDegreeResult
-                                        result =
-                                            hashNDegreeQuads accState bnId tempIssuer2
-                                    in
-                                    Just result
-                            )
-                        |> List.sortBy .hash
-
-                newIssuer : IdentifierIssuer
-                newIssuer =
-                    List.foldl
-                        (\result issuer ->
-                            List.foldl
-                                (\existingId iss ->
-                                    Tuple.second (Issuer.getId existingId iss)
-                                )
-                                issuer
-                                (Issuer.issuedOrder result.issuer)
-                        )
-                        accState.canonicalIssuer
-                        hashPathResults
-            in
-            { accState | canonicalIssuer = newIssuer }
+                            ( _, tempIssuer2 ) =
+                                Issuer.getId bnId tempIssuer
+                        in
+                        hashNDegreeQuads accState bnId tempIssuer2 c
+                            |> Result.map (\r -> ( r :: results, r.remainingCalls ))
+                )
+                ( [], calls )
+                bnIds
+                |> Result.map
+                    (\( revResults, callsAfter ) ->
+                        let
+                            newIssuer : IdentifierIssuer
+                            newIssuer =
+                                List.foldl
+                                    (\result issuer ->
+                                        List.foldl
+                                            (\existingId iss ->
+                                                Tuple.second (Issuer.getId existingId iss)
+                                            )
+                                            issuer
+                                            (Issuer.issuedOrder result.issuer)
+                                    )
+                                    accState.canonicalIssuer
+                                    (List.sortBy .hash revResults)
+                        in
+                        ( { accState | canonicalIssuer = newIssuer }, callsAfter )
+                    )
         )
-        state
+        ( state, budget )
         sortedHashes
 
 
@@ -287,109 +289,148 @@ assignNDegreeHashes state =
 type alias NDegreeResult =
     { hash : String
     , issuer : IdentifierIssuer
+    , remainingCalls : Int
     }
 
 
-hashNDegreeQuads : State -> String -> IdentifierIssuer -> NDegreeResult
-hashNDegreeQuads state blankNodeId issuer =
-    let
-        relatedHashMap : Dict String (List String)
-        relatedHashMap =
-            buildRelatedHashMap state blankNodeId issuer
+hashNDegreeQuads : State -> String -> IdentifierIssuer -> Int -> Result String NDegreeResult
+hashNDegreeQuads state blankNodeId issuer remainingCalls =
+    if remainingCalls <= 0 then
+        Err "Maximum deep iterations exceeded"
 
-        sortedHashes : List ( String, List String )
-        sortedHashes =
-            Dict.toList relatedHashMap
-                |> List.sortBy Tuple.first
+    else
+        let
+            calls : Int
+            calls =
+                remainingCalls - 1
 
-        ( revParts, finalIssuer ) =
-            List.foldl
-                (\( relatedHash, blankNodeList ) ( accParts, accIssuer ) ->
-                    let
-                        permResults : PermResult
-                        permResults =
-                            tryPermutations state blankNodeList accIssuer
-                    in
-                    ( permResults.path :: relatedHash :: accParts, permResults.issuer )
+            relatedHashMap : Dict String (List String)
+            relatedHashMap =
+                buildRelatedHashMap state blankNodeId issuer
+
+            sortedHashes : List ( String, List String )
+            sortedHashes =
+                Dict.toList relatedHashMap
+                    |> List.sortBy Tuple.first
+        in
+        foldResult
+            (\( relatedHash, blankNodeList ) ( accParts, accIssuer, accCalls ) ->
+                tryPermutations state blankNodeList accIssuer accCalls
+                    |> Result.map
+                        (\permResults ->
+                            ( permResults.path :: relatedHash :: accParts
+                            , permResults.issuer
+                            , permResults.remainingCalls
+                            )
+                        )
+            )
+            ( [], issuer, calls )
+            sortedHashes
+            |> Result.map
+                (\( revParts, finalIssuer, finalCalls ) ->
+                    { hash = state.hashAlgorithm (String.concat (List.reverse revParts))
+                    , issuer = finalIssuer
+                    , remainingCalls = finalCalls
+                    }
                 )
-                ( [], issuer )
-                sortedHashes
-
-        dataToHash : String
-        dataToHash =
-            String.concat (List.reverse revParts)
-    in
-    { hash = state.hashAlgorithm dataToHash
-    , issuer = finalIssuer
-    }
 
 
 type alias PermResult =
     { path : String
     , issuer : IdentifierIssuer
+    , remainingCalls : Int
     }
 
 
-tryPermutations : State -> List String -> IdentifierIssuer -> PermResult
-tryPermutations state blankNodeList issuer =
-    let
-        perms : List (List String)
-        perms =
-            permutations blankNodeList
-    in
-    List.foldl
-        (\perm best ->
+tryPermutations : State -> List String -> IdentifierIssuer -> Int -> Result String PermResult
+tryPermutations state blankNodeList issuer remainingCalls =
+    iteratePermutations state issuer (List.sort blankNodeList)
+        { path = "", issuer = issuer, remainingCalls = remainingCalls }
+
+
+iteratePermutations : State -> IdentifierIssuer -> List String -> PermResult -> Result String PermResult
+iteratePermutations state originalIssuer currentPerm best =
+    case tryPermutation state currentPerm originalIssuer best.remainingCalls best.path of
+        Err e ->
+            Err e
+
+        Ok result ->
             let
-                result : PermResult
-                result =
-                    tryPermutation state perm issuer
+                newBest : PermResult
+                newBest =
+                    if best.path == "" || result.path < best.path then
+                        result
+
+                    else
+                        { best | remainingCalls = result.remainingCalls }
             in
-            if best.path == "" || result.path < best.path then
-                result
+            case nextPermutation currentPerm of
+                Nothing ->
+                    Ok newBest
 
-            else
-                best
-        )
-        { path = "", issuer = issuer }
-        perms
+                Just next ->
+                    iteratePermutations state originalIssuer next newBest
 
 
-tryPermutation : State -> List String -> IdentifierIssuer -> PermResult
-tryPermutation state perm issuer =
-    let
-        ( path, resultIssuer, _ ) =
-            List.foldl
-                (\relatedBn ( accPath, accIssuer, skip ) ->
-                    if skip then
-                        ( accPath, accIssuer, True )
+type alias PermStep =
+    { path : String
+    , issuer : IdentifierIssuer
+    , remainingCalls : Int
+    , skip : Bool
+    }
+
+
+tryPermutation : State -> List String -> IdentifierIssuer -> Int -> String -> Result String PermResult
+tryPermutation state perm issuer remainingCalls bestPath =
+    List.foldl
+        (\relatedBn result ->
+            case result of
+                Err _ ->
+                    result
+
+                Ok step ->
+                    if step.skip then
+                        result
 
                     else
                         let
                             ( canonId, issuerAfterRelated ) =
-                                Issuer.getId relatedBn accIssuer
+                                Issuer.getId relatedBn step.issuer
 
                             newPath : String
                             newPath =
-                                accPath ++ canonId
+                                step.path ++ canonId
                         in
-                        if Issuer.hasId relatedBn issuer then
-                            ( newPath, issuerAfterRelated, False )
+                        if bestPath /= "" && newPath > bestPath then
+                            Ok { step | path = newPath, skip = True }
+
+                        else if Issuer.hasId relatedBn issuer then
+                            Ok { step | path = newPath, issuer = issuerAfterRelated }
 
                         else
-                            let
-                                recursiveResult : NDegreeResult
-                                recursiveResult =
-                                    hashNDegreeQuads state relatedBn issuerAfterRelated
-                            in
-                            ( newPath ++ "<" ++ recursiveResult.hash ++ ">"
-                            , recursiveResult.issuer
-                            , False
-                            )
-                )
-                ( "", issuer, False )
-                perm
-    in
-    { path = path, issuer = resultIssuer }
+                            case hashNDegreeQuads state relatedBn issuerAfterRelated step.remainingCalls of
+                                Err e ->
+                                    Err e
+
+                                Ok recursiveResult ->
+                                    let
+                                        pathWithHash : String
+                                        pathWithHash =
+                                            newPath ++ "<" ++ recursiveResult.hash ++ ">"
+                                    in
+                                    Ok
+                                        { path = pathWithHash
+                                        , issuer = recursiveResult.issuer
+                                        , remainingCalls = recursiveResult.remainingCalls
+                                        , skip = bestPath /= "" && pathWithHash > bestPath
+                                        }
+        )
+        (Ok { path = "", issuer = issuer, remainingCalls = remainingCalls, skip = False })
+        perm
+        |> Result.map
+            (\step ->
+                { path = step.path, issuer = step.issuer, remainingCalls = step.remainingCalls }
+            )
 
 
 buildRelatedHashMap : State -> String -> IdentifierIssuer -> Dict String (List String)
@@ -534,30 +575,101 @@ buildIssuerMap issuer =
 -- HELPERS
 
 
-permutations : List a -> List (List a)
-permutations list =
+foldResult : (a -> b -> Result e b) -> b -> List a -> Result e b
+foldResult f init list =
     case list of
         [] ->
-            [ [] ]
-
-        _ ->
-            List.concatMap
-                (\item ->
-                    permutations (removeFirst item list)
-                        |> List.map (\rest -> item :: rest)
-                )
-                list
-
-
-removeFirst : a -> List a -> List a
-removeFirst target list =
-    case list of
-        [] ->
-            []
+            Ok init
 
         x :: xs ->
-            if x == target then
-                xs
+            case f x init of
+                Err e ->
+                    Err e
+
+                Ok newAcc ->
+                    foldResult f newAcc xs
+
+
+
+-- LAZY PERMUTATIONS (next-lexicographic-permutation algorithm)
+
+
+nextPermutation : List comparable -> Maybe (List comparable)
+nextPermutation list =
+    let
+        arr : Array comparable
+        arr =
+            Array.fromList list
+    in
+    case findPivot arr (Array.length arr - 2) of
+        Nothing ->
+            Nothing
+
+        Just ( i, pivotVal ) ->
+            Just
+                (Array.toList
+                    (reverseSuffix (i + 1)
+                        (arraySwap i (findSwap arr pivotVal (Array.length arr - 1)) arr)
+                    )
+                )
+
+
+findPivot : Array comparable -> Int -> Maybe ( Int, comparable )
+findPivot arr i =
+    if i < 0 then
+        Nothing
+
+    else
+        case ( Array.get i arr, Array.get (i + 1) arr ) of
+            ( Just a, Just b ) ->
+                if a < b then
+                    Just ( i, a )
+
+                else
+                    findPivot arr (i - 1)
+
+            _ ->
+                Nothing
+
+
+findSwap : Array comparable -> comparable -> Int -> Int
+findSwap arr pivotVal j =
+    case Array.get j arr of
+        Just val ->
+            if pivotVal < val then
+                j
 
             else
-                x :: removeFirst target xs
+                findSwap arr pivotVal (j - 1)
+
+        Nothing ->
+            j
+
+
+arraySwap : Int -> Int -> Array a -> Array a
+arraySwap i j arr =
+    case ( Array.get i arr, Array.get j arr ) of
+        ( Just a, Just b ) ->
+            arr |> Array.set i b |> Array.set j a
+
+        _ ->
+            arr
+
+
+reverseSuffix : Int -> Array a -> Array a
+reverseSuffix start arr =
+    reverseSuffixHelp start (Array.length arr - 1) arr
+
+
+reverseSuffixHelp : Int -> Int -> Array a -> Array a
+reverseSuffixHelp lo hi arr =
+    if lo >= hi then
+        arr
+
+    else
+        case ( Array.get lo arr, Array.get hi arr ) of
+            ( Just a, Just b ) ->
+                reverseSuffixHelp (lo + 1) (hi - 1) (arr |> Array.set lo b |> Array.set hi a)
+
+            _ ->
+                arr

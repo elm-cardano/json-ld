@@ -37,21 +37,23 @@ basicTests =
                           }
                         ]
 
-                    result : String
+                    result : Result String String
                     result =
                         Canonicalize.canonicalize dataset
                 in
                 result
                     |> Expect.equal
-                        (String.concat
-                            [ "<http://example.org/a> <http://example.org/p> <http://example.org/o> .\n"
-                            , "<http://example.org/b> <http://example.org/p> <http://example.org/o> .\n"
-                            ]
+                        (Ok
+                            (String.concat
+                                [ "<http://example.org/a> <http://example.org/p> <http://example.org/o> .\n"
+                                , "<http://example.org/b> <http://example.org/p> <http://example.org/o> .\n"
+                                ]
+                            )
                         )
         , test "empty dataset" <|
             \_ ->
                 Canonicalize.canonicalize []
-                    |> Expect.equal ""
+                    |> Expect.equal (Ok "")
         ]
 
 
@@ -70,12 +72,12 @@ blankNodeTests =
                           }
                         ]
 
-                    result : String
+                    result : Result String String
                     result =
                         Canonicalize.canonicalize dataset
                 in
                 result
-                    |> Expect.equal "_:c14n0 <http://example.org/p> <http://example.org/o> .\n"
+                    |> Expect.equal (Ok "_:c14n0 <http://example.org/p> <http://example.org/o> .\n")
         , test "two distinct blank nodes get canonical labels" <|
             \_ ->
                 let
@@ -93,16 +95,18 @@ blankNodeTests =
                           }
                         ]
 
-                    result : String
+                    result : Result String String
                     result =
                         Canonicalize.canonicalize dataset
                 in
                 result
                     |> Expect.equal
-                        (String.concat
-                            [ "_:c14n0 <http://example.org/p> \"B\" .\n"
-                            , "_:c14n1 <http://example.org/p> \"A\" .\n"
-                            ]
+                        (Ok
+                            (String.concat
+                                [ "_:c14n0 <http://example.org/p> \"B\" .\n"
+                                , "_:c14n1 <http://example.org/p> \"A\" .\n"
+                                ]
+                            )
                         )
         , test "canonicalizeToMap returns identifier mapping" <|
             \_ ->
@@ -115,13 +119,10 @@ blankNodeTests =
                           , graph = Nothing
                           }
                         ]
-
-                    mapping : Dict String String
-                    mapping =
-                        Canonicalize.canonicalizeToMap dataset
                 in
-                Dict.get "myNode" mapping
-                    |> Expect.equal (Just "_:c14n0")
+                Canonicalize.canonicalizeToMap dataset
+                    |> Result.map (Dict.get "myNode")
+                    |> Expect.equal (Ok (Just "_:c14n0"))
         ]
 
 
@@ -198,4 +199,4 @@ w3cTests =
 parseAndCanonicalize : String -> Result String String
 parseAndCanonicalize input =
     NQuads.parse input
-        |> Result.map Canonicalize.canonicalize
+        |> Result.andThen Canonicalize.canonicalize

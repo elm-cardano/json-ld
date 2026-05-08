@@ -43,37 +43,25 @@ defaultOptions =
 {-| Canonicalize an RDF dataset using RDFC-1.0 with SHA-256.
 Returns canonical N-Quads string.
 -}
-canonicalize : Dataset -> String
+canonicalize : Dataset -> Result String String
 canonicalize dataset =
     canonicalizeWith defaultOptions dataset
 
 
 {-| Canonicalize with configurable options.
 -}
-canonicalizeWith : Options -> Dataset -> String
+canonicalizeWith : Options -> Dataset -> Result String String
 canonicalizeWith options dataset =
-    let
-        hashFn : String -> String
-        hashFn =
-            resolveHashAlgorithm options.hashAlgorithm
-
-        result : Algorithm.CanonicalizationResult
-        result =
-            Algorithm.canonicalize hashFn dataset
-    in
-    Serialize.serialize result.dataset
+    Algorithm.canonicalize (resolveHashAlgorithm options.hashAlgorithm) dataset
+        |> Result.map (\result -> Serialize.serialize result.dataset)
 
 
 {-| Canonicalize and return the blank node identifier mapping.
 -}
-canonicalizeToMap : Dataset -> Dict String String
+canonicalizeToMap : Dataset -> Result String (Dict String String)
 canonicalizeToMap dataset =
-    let
-        result : Algorithm.CanonicalizationResult
-        result =
-            Algorithm.canonicalize sha256Hash dataset
-    in
-    result.issuerMap
+    Algorithm.canonicalize sha256Hash dataset
+        |> Result.map .issuerMap
 
 
 resolveHashAlgorithm : HashAlgorithm -> (String -> String)
