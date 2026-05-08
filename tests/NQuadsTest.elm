@@ -14,6 +14,7 @@ suite =
         , roundTripTests
         , negativeTests
         , unicodeTests
+        , escapeTests
         ]
 
 
@@ -391,6 +392,120 @@ unicodeTests =
                             [ { subject = Iri "http://example.org/s"
                               , predicate = "http://example.org/p"
                               , object = Iri "http://example.org/o"
+                              , graph = Nothing
+                              }
+                            ]
+                        )
+        ]
+
+
+escapeTests : Test
+escapeTests =
+    describe "Escape sequences"
+        [ test "all simple escapes" <|
+            \_ ->
+                NQuads.parse "<http://example.org/s> <http://example.org/p> \"\\t\\n\\r\\b\\f\\\\\\\"\" .\n"
+                    |> Expect.equal
+                        (Ok
+                            [ { subject = Iri "http://example.org/s"
+                              , predicate = "http://example.org/p"
+                              , object = LiteralTerm { value = "\t\n\u{000D}\u{0008}\u{000C}\\\"", datatype = xsdString, language = Nothing }
+                              , graph = Nothing
+                              }
+                            ]
+                        )
+        , test "escaped backslash before closing quote" <|
+            \_ ->
+                NQuads.parse "<http://example.org/s> <http://example.org/p> \"ends with backslash\\\\\" .\n"
+                    |> Expect.equal
+                        (Ok
+                            [ { subject = Iri "http://example.org/s"
+                              , predicate = "http://example.org/p"
+                              , object = LiteralTerm { value = "ends with backslash\\", datatype = xsdString, language = Nothing }
+                              , graph = Nothing
+                              }
+                            ]
+                        )
+        , test "escaped quote in middle" <|
+            \_ ->
+                NQuads.parse "<http://example.org/s> <http://example.org/p> \"he said \\\"hi\\\" ok\" .\n"
+                    |> Expect.equal
+                        (Ok
+                            [ { subject = Iri "http://example.org/s"
+                              , predicate = "http://example.org/p"
+                              , object = LiteralTerm { value = "he said \"hi\" ok", datatype = xsdString, language = Nothing }
+                              , graph = Nothing
+                              }
+                            ]
+                        )
+        , test "escaped backslash followed by escaped quote" <|
+            \_ ->
+                NQuads.parse "<http://example.org/s> <http://example.org/p> \"\\\\\\\"\" .\n"
+                    |> Expect.equal
+                        (Ok
+                            [ { subject = Iri "http://example.org/s"
+                              , predicate = "http://example.org/p"
+                              , object = LiteralTerm { value = "\\\"", datatype = xsdString, language = Nothing }
+                              , graph = Nothing
+                              }
+                            ]
+                        )
+        , test "unicode escape mixed with simple escapes" <|
+            \_ ->
+                NQuads.parse "<http://example.org/s> <http://example.org/p> \"line1\\ncaf\\u00E9\\ttab\" .\n"
+                    |> Expect.equal
+                        (Ok
+                            [ { subject = Iri "http://example.org/s"
+                              , predicate = "http://example.org/p"
+                              , object = LiteralTerm { value = "line1\ncafé\ttab", datatype = xsdString, language = Nothing }
+                              , graph = Nothing
+                              }
+                            ]
+                        )
+        , test "escaped literal with language tag" <|
+            \_ ->
+                NQuads.parse "<http://example.org/s> <http://example.org/p> \"caf\\u00E9\"@fr .\n"
+                    |> Expect.equal
+                        (Ok
+                            [ { subject = Iri "http://example.org/s"
+                              , predicate = "http://example.org/p"
+                              , object = LiteralTerm { value = "café", datatype = rdfLangString, language = Just "fr" }
+                              , graph = Nothing
+                              }
+                            ]
+                        )
+        , test "escaped literal with datatype" <|
+            \_ ->
+                NQuads.parse "<http://example.org/s> <http://example.org/p> \"line1\\nline2\"^^<http://example.org/type> .\n"
+                    |> Expect.equal
+                        (Ok
+                            [ { subject = Iri "http://example.org/s"
+                              , predicate = "http://example.org/p"
+                              , object = LiteralTerm { value = "line1\nline2", datatype = "http://example.org/type", language = Nothing }
+                              , graph = Nothing
+                              }
+                            ]
+                        )
+        , test "only escapes" <|
+            \_ ->
+                NQuads.parse "<http://example.org/s> <http://example.org/p> \"\\n\\n\\n\" .\n"
+                    |> Expect.equal
+                        (Ok
+                            [ { subject = Iri "http://example.org/s"
+                              , predicate = "http://example.org/p"
+                              , object = LiteralTerm { value = "\n\n\n", datatype = xsdString, language = Nothing }
+                              , graph = Nothing
+                              }
+                            ]
+                        )
+        , test "escaped backslash before typed literal" <|
+            \_ ->
+                NQuads.parse "<http://example.org/s> <http://example.org/p> \"C:\\\\path\"^^<http://example.org/t> .\n"
+                    |> Expect.equal
+                        (Ok
+                            [ { subject = Iri "http://example.org/s"
+                              , predicate = "http://example.org/p"
+                              , object = LiteralTerm { value = "C:\\path", datatype = "http://example.org/t", language = Nothing }
                               , graph = Nothing
                               }
                             ]
