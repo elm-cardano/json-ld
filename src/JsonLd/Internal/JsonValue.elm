@@ -1,48 +1,62 @@
-module JsonLd.Internal.JsonValue exposing (JsonType(..), classifyValue)
+module JsonLd.Internal.JsonValue exposing (JsonValue(..), fromValue, toValue)
 
 import Dict exposing (Dict)
 import Json.Decode as Decode exposing (Value)
+import Json.Encode as Encode
 
 
-type JsonType
-    = NullValue
-    | StringValue String
-    | NumberValue Float
-    | BoolValue Bool
-    | ArrayValue (List Value)
-    | ObjectValue (Dict String Value)
+type JsonValue
+    = JNull
+    | JString String
+    | JNumber Float
+    | JBool Bool
+    | JArray (List JsonValue)
+    | JObject (Dict String JsonValue)
 
 
-classifyValue : Value -> JsonType
-classifyValue value =
-    case Decode.decodeValue (Decode.null ()) value of
-        Ok () ->
-            NullValue
+fromValue : Value -> JsonValue
+fromValue value =
+    case Decode.decodeValue decoder value of
+        Ok jv ->
+            jv
 
         Err _ ->
-            case Decode.decodeValue Decode.string value of
-                Ok s ->
-                    StringValue s
+            JNull
 
-                Err _ ->
-                    case Decode.decodeValue Decode.bool value of
-                        Ok b ->
-                            BoolValue b
 
-                        Err _ ->
-                            case Decode.decodeValue Decode.float value of
-                                Ok n ->
-                                    NumberValue n
+decoder : Decode.Decoder JsonValue
+decoder =
+    Decode.oneOf
+        [ Decode.map (\pairs -> JObject (Dict.fromList pairs))
+            (Decode.keyValuePairs (Decode.lazy (\_ -> decoder)))
+        , Decode.map JString Decode.string
+        , Decode.map JArray (Decode.list (Decode.lazy (\_ -> decoder)))
+        , Decode.null JNull
+        , Decode.map JBool Decode.bool
+        , Decode.map JNumber Decode.float
+        ]
 
-                                Err _ ->
-                                    case Decode.decodeValue (Decode.list Decode.value) value of
-                                        Ok list ->
-                                            ArrayValue list
 
-                                        Err _ ->
-                                            case Decode.decodeValue (Decode.keyValuePairs Decode.value) value of
-                                                Ok pairs ->
-                                                    ObjectValue (Dict.fromList pairs)
+toValue : JsonValue -> Value
+toValue jv =
+    case jv of
+        JNull ->
+            Encode.null
 
-                                                Err _ ->
-                                                    NullValue
+        JString s ->
+            Encode.string s
+
+        JNumber n ->
+            Encode.float n
+
+        JBool b ->
+            Encode.bool b
+
+        JArray items ->
+            Encode.list toValue items
+
+        JObject dict ->
+            dict
+                |> Dict.toList
+                |> List.map (\( k, v ) -> ( k, toValue v ))
+                |> Encode.object

@@ -1,31 +1,29 @@
 module JsonLd.Internal.Expansion.Expand exposing (expand)
 
 import Dict exposing (Dict)
-import Json.Decode as Decode exposing (Value)
-import Json.Encode as Encode
 import JsonLd.Internal.Expansion.Context as Context exposing (ActiveContext, TermDefinition)
-import JsonLd.Internal.JsonValue exposing (JsonType(..), classifyValue)
+import JsonLd.Internal.JsonValue exposing (JsonValue(..), toValue)
 
 
-expand : ActiveContext -> Maybe String -> Value -> Result String Value
+expand : ActiveContext -> Maybe String -> JsonValue -> Result String JsonValue
 expand activeContext activeProperty element =
-    case classifyValue element of
-        NullValue ->
-            Ok Encode.null
+    case element of
+        JNull ->
+            Ok JNull
 
-        StringValue s ->
+        JString s ->
             Ok (expandStringValue activeContext activeProperty s)
 
-        NumberValue _ ->
+        JNumber _ ->
             Ok (expandScalarValue activeContext activeProperty element)
 
-        BoolValue _ ->
+        JBool _ ->
             Ok (expandScalarValue activeContext activeProperty element)
 
-        ArrayValue items ->
+        JArray items ->
             expandArray activeContext activeProperty items
 
-        ObjectValue dict ->
+        JObject dict ->
             expandObject activeContext activeProperty dict
 
 
@@ -33,11 +31,11 @@ expand activeContext activeProperty element =
 -- SCALAR EXPANSION
 
 
-expandStringValue : ActiveContext -> Maybe String -> String -> Value
+expandStringValue : ActiveContext -> Maybe String -> String -> JsonValue
 expandStringValue activeContext activeProperty str =
     case activeProperty of
         Nothing ->
-            Encode.null
+            JNull
 
         Just prop ->
             case Context.getTermDefinition prop activeContext of
@@ -48,7 +46,7 @@ expandStringValue activeContext activeProperty str =
                             expandedId =
                                 Context.expandIri activeContext str { vocab = False, documentRelative = True }
                         in
-                        Encode.object [ ( "@id", Encode.string expandedId ) ]
+                        JObject (Dict.singleton "@id" (JString expandedId))
 
                     else if termDef.typeMapping == Just "@vocab" then
                         let
@@ -56,28 +54,28 @@ expandStringValue activeContext activeProperty str =
                             expandedId =
                                 Context.expandIri activeContext str { vocab = True, documentRelative = True }
                         in
-                        Encode.object [ ( "@id", Encode.string expandedId ) ]
+                        JObject (Dict.singleton "@id" (JString expandedId))
 
                     else
                         buildValueObject activeContext termDef str
 
                 Nothing ->
-                    Encode.object [ ( "@value", Encode.string str ) ]
+                    JObject (Dict.singleton "@value" (JString str))
 
 
-buildValueObject : ActiveContext -> TermDefinition -> String -> Value
+buildValueObject : ActiveContext -> TermDefinition -> String -> JsonValue
 buildValueObject activeContext termDef str =
     let
-        base : List ( String, Value )
+        base : List ( String, JsonValue )
         base =
-            [ ( "@value", Encode.string str ) ]
+            [ ( "@value", JString str ) ]
 
-        withType : List ( String, Value )
+        withType : List ( String, JsonValue )
         withType =
             case termDef.typeMapping of
                 Just t ->
                     if t /= "@id" && t /= "@vocab" && t /= "@none" then
-                        base ++ [ ( "@type", Encode.string t ) ]
+                        base ++ [ ( "@type", JString t ) ]
 
                     else
                         base
@@ -85,11 +83,11 @@ buildValueObject activeContext termDef str =
                 Nothing ->
                     base
 
-        withLang : List ( String, Value )
+        withLang : List ( String, JsonValue )
         withLang =
             case termDef.languageMapping of
                 Just (Just lang) ->
-                    withType ++ [ ( "@language", Encode.string lang ) ]
+                    withType ++ [ ( "@language", JString lang ) ]
 
                 Just Nothing ->
                     withType
@@ -98,7 +96,7 @@ buildValueObject activeContext termDef str =
                     case activeContext.defaultLanguage of
                         Just lang ->
                             if termDef.typeMapping == Nothing then
-                                withType ++ [ ( "@language", Encode.string lang ) ]
+                                withType ++ [ ( "@language", JString lang ) ]
 
                             else
                                 withType
@@ -106,14 +104,14 @@ buildValueObject activeContext termDef str =
                         Nothing ->
                             withType
     in
-    Encode.object withLang
+    JObject (Dict.fromList withLang)
 
 
-expandScalarValue : ActiveContext -> Maybe String -> Value -> Value
+expandScalarValue : ActiveContext -> Maybe String -> JsonValue -> JsonValue
 expandScalarValue activeContext activeProperty value =
     case activeProperty of
         Nothing ->
-            Encode.null
+            JNull
 
         Just prop ->
             case Context.getTermDefinition prop activeContext of
@@ -121,26 +119,28 @@ expandScalarValue activeContext activeProperty value =
                     case termDef.typeMapping of
                         Just typeIri ->
                             if typeIri /= "@id" && typeIri /= "@vocab" && typeIri /= "@none" then
-                                Encode.object
-                                    [ ( "@value", value )
-                                    , ( "@type", Encode.string typeIri )
-                                    ]
+                                JObject
+                                    (Dict.fromList
+                                        [ ( "@value", value )
+                                        , ( "@type", JString typeIri )
+                                        ]
+                                    )
 
                             else
-                                Encode.object [ ( "@value", value ) ]
+                                JObject (Dict.singleton "@value" value)
 
                         Nothing ->
-                            Encode.object [ ( "@value", value ) ]
+                            JObject (Dict.singleton "@value" value)
 
                 Nothing ->
-                    Encode.object [ ( "@value", value ) ]
+                    JObject (Dict.singleton "@value" value)
 
 
 
 -- ARRAY EXPANSION
 
 
-expandArray : ActiveContext -> Maybe String -> List Value -> Result String Value
+expandArray : ActiveContext -> Maybe String -> List JsonValue -> Result String JsonValue
 expandArray activeContext activeProperty items =
     items
         |> List.foldl
@@ -151,11 +151,11 @@ expandArray activeContext activeProperty items =
                             expand activeContext activeProperty item
                                 |> Result.map
                                     (\expanded ->
-                                        case classifyValue expanded of
-                                            ArrayValue innerItems ->
+                                        case expanded of
+                                            JArray innerItems ->
                                                 acc ++ innerItems
 
-                                            NullValue ->
+                                            JNull ->
                                                 acc
 
                                             _ ->
@@ -164,21 +164,21 @@ expandArray activeContext activeProperty items =
                         )
             )
             (Ok [])
-        |> Result.map (\items_ -> Encode.list identity items_)
+        |> Result.map JArray
 
 
 
 -- OBJECT EXPANSION
 
 
-expandObject : ActiveContext -> Maybe String -> Dict String Value -> Result String Value
+expandObject : ActiveContext -> Maybe String -> Dict String JsonValue -> Result String JsonValue
 expandObject activeContext activeProperty dict =
     let
         ctxResult : Result String ActiveContext
         ctxResult =
             case Dict.get "@context" dict of
                 Just ctxVal ->
-                    Context.processContext activeContext ctxVal
+                    Context.processContext activeContext (toValue ctxVal)
 
                 Nothing ->
                     Ok activeContext
@@ -194,7 +194,7 @@ expandObject activeContext activeProperty dict =
             )
 
 
-isValueObject : Dict String Value -> ActiveContext -> Bool
+isValueObject : Dict String JsonValue -> ActiveContext -> Bool
 isValueObject dict ctx =
     Dict.toList dict
         |> List.any
@@ -208,10 +208,10 @@ isValueObject dict ctx =
             )
 
 
-expandValueObject : ActiveContext -> Dict String Value -> Result String Value
+expandValueObject : ActiveContext -> Dict String JsonValue -> Result String JsonValue
 expandValueObject activeContext dict =
     let
-        expandedPairs : List ( String, Value )
+        expandedPairs : List ( String, JsonValue )
         expandedPairs =
             dict
                 |> Dict.toList
@@ -226,39 +226,37 @@ expandValueObject activeContext dict =
                             Nothing
 
                         else if expandedKey == "@type" then
-                            case Decode.decodeValue Decode.string value of
-                                Ok typeStr ->
+                            case value of
+                                JString typeStr ->
                                     Just
                                         ( "@type"
-                                        , Encode.string
+                                        , JString
                                             (Context.expandIri activeContext typeStr { vocab = True, documentRelative = False })
                                         )
 
-                                Err _ ->
+                                _ ->
                                     Just ( "@type", value )
 
                         else
                             Just ( expandedKey, value )
                     )
 
-        resultDict : Dict String Value
+        resultDict : Dict String JsonValue
         resultDict =
             Dict.fromList expandedPairs
     in
     case Dict.get "@value" resultDict of
-        Just val ->
-            case classifyValue val of
-                NullValue ->
-                    Ok Encode.null
+        Just JNull ->
+            Ok JNull
 
-                _ ->
-                    Ok (Encode.object (Dict.toList resultDict))
+        Just _ ->
+            Ok (JObject resultDict)
 
         Nothing ->
-            Ok Encode.null
+            Ok JNull
 
 
-expandNodeObject : ActiveContext -> Maybe String -> Dict String Value -> Result String Value
+expandNodeObject : ActiveContext -> Maybe String -> Dict String JsonValue -> Result String JsonValue
 expandNodeObject activeContext activeProperty dict =
     let
         sortedKeys : List String
@@ -281,21 +279,21 @@ expandNodeObject activeContext activeProperty dict =
 
                             else
                                 let
-                                    value : Value
+                                    value : JsonValue
                                     value =
-                                        Dict.get key dict |> Maybe.withDefault Encode.null
+                                        Dict.get key dict |> Maybe.withDefault JNull
                                 in
                                 if expandedKey == "@id" then
-                                    case Decode.decodeValue Decode.string value of
-                                        Ok idStr ->
+                                    case value of
+                                        JString idStr ->
                                             let
                                                 expandedId : String
                                                 expandedId =
                                                     Context.expandIri activeContext idStr { vocab = False, documentRelative = True }
                                             in
-                                            Ok (Dict.insert "@id" (Encode.string expandedId) acc)
+                                            Ok (Dict.insert "@id" (JString expandedId) acc)
 
-                                        Err _ ->
+                                        _ ->
                                             Ok acc
 
                                 else if expandedKey == "@type" then
@@ -306,12 +304,7 @@ expandNodeObject activeContext activeProperty dict =
                                     expand activeContext (Just "@graph") value
                                         |> Result.map
                                             (\expanded ->
-                                                let
-                                                    asArray : Value
-                                                    asArray =
-                                                        ensureArray expanded
-                                                in
-                                                Dict.insert "@graph" asArray acc
+                                                Dict.insert "@graph" (ensureArray expanded) acc
                                             )
 
                                 else if expandedKey == "@reverse" then
@@ -359,19 +352,19 @@ expandNodeObject activeContext activeProperty dict =
                                                         in
                                                         if List.member "@list" containerMapping then
                                                             Dict.insert expandedKey
-                                                                (Encode.object [ ( "@list", Encode.list identity expandedValues ) ])
+                                                                (JObject (Dict.singleton "@list" (JArray expandedValues)))
                                                                 acc
 
                                                         else
                                                             let
-                                                                existing : List Value
+                                                                existing : List JsonValue
                                                                 existing =
                                                                     Dict.get expandedKey acc
                                                                         |> Maybe.map valueToList
                                                                         |> Maybe.withDefault []
                                                             in
                                                             Dict.insert expandedKey
-                                                                (Encode.list identity (existing ++ expandedValues))
+                                                                (JArray (existing ++ expandedValues))
                                                                 acc
                                             )
                         )
@@ -380,7 +373,7 @@ expandNodeObject activeContext activeProperty dict =
         |> Result.map
             (\resultDict ->
                 if Dict.isEmpty resultDict then
-                    Encode.null
+                    JNull
 
                 else
                     case Dict.get "@set" resultDict of
@@ -388,20 +381,20 @@ expandNodeObject activeContext activeProperty dict =
                             setValue
 
                         Nothing ->
-                            Encode.object (Dict.toList resultDict)
+                            JObject resultDict
             )
 
 
-expandProperty : ActiveContext -> String -> Value -> Result String (List Value)
+expandProperty : ActiveContext -> String -> JsonValue -> Result String (List JsonValue)
 expandProperty activeContext originalKey value =
     expand activeContext (Just originalKey) value
         |> Result.map
             (\expanded ->
-                case classifyValue expanded of
-                    NullValue ->
+                case expanded of
+                    JNull ->
                         []
 
-                    ArrayValue items ->
+                    JArray items ->
                         items
 
                     _ ->
@@ -409,36 +402,40 @@ expandProperty activeContext originalKey value =
             )
 
 
-expandTypeValue : ActiveContext -> Value -> Result String Value
+expandTypeValue : ActiveContext -> JsonValue -> Result String JsonValue
 expandTypeValue activeContext value =
-    case Decode.decodeValue Decode.string value of
-        Ok typeStr ->
+    case value of
+        JString typeStr ->
             Ok
-                (Encode.list Encode.string
-                    [ Context.expandIri activeContext typeStr { vocab = True, documentRelative = False } ]
+                (JArray
+                    [ JString (Context.expandIri activeContext typeStr { vocab = True, documentRelative = False }) ]
                 )
 
-        Err _ ->
-            case Decode.decodeValue (Decode.list Decode.string) value of
-                Ok typeList ->
-                    Ok
-                        (Encode.list Encode.string
-                            (List.map
-                                (\t ->
-                                    Context.expandIri activeContext t { vocab = True, documentRelative = False }
-                                )
-                                typeList
-                            )
+        JArray items ->
+            let
+                expanded : List JsonValue
+                expanded =
+                    List.filterMap
+                        (\item ->
+                            case item of
+                                JString t ->
+                                    Just (JString (Context.expandIri activeContext t { vocab = True, documentRelative = False }))
+
+                                _ ->
+                                    Nothing
                         )
+                        items
+            in
+            Ok (JArray expanded)
 
-                Err _ ->
-                    Ok value
+        _ ->
+            Ok value
 
 
-expandReverseProperty : ActiveContext -> Value -> Result String Value
+expandReverseProperty : ActiveContext -> JsonValue -> Result String JsonValue
 expandReverseProperty activeContext value =
-    case Decode.decodeValue (Decode.dict Decode.value) value of
-        Ok reverseDict ->
+    case value of
+        JObject reverseDict ->
             reverseDict
                 |> Dict.foldl
                     (\key val result ->
@@ -453,34 +450,34 @@ expandReverseProperty activeContext value =
                                                     expandedKey =
                                                         Context.expandIri activeContext key { vocab = True, documentRelative = False }
 
-                                                    expandedItems : List Value
+                                                    expandedItems : List JsonValue
                                                     expandedItems =
-                                                        case classifyValue expanded of
-                                                            ArrayValue items ->
+                                                        case expanded of
+                                                            JArray items ->
                                                                 items
 
-                                                            NullValue ->
+                                                            JNull ->
                                                                 []
 
                                                             _ ->
                                                                 [ expanded ]
 
-                                                    existing : List Value
+                                                    existing : List JsonValue
                                                     existing =
                                                         Dict.get expandedKey acc
                                                             |> Maybe.map valueToList
                                                             |> Maybe.withDefault []
                                                 in
                                                 Dict.insert expandedKey
-                                                    (Encode.list identity (existing ++ expandedItems))
+                                                    (JArray (existing ++ expandedItems))
                                                     acc
                                             )
                                 )
                     )
                     (Ok Dict.empty)
-                |> Result.map (\d -> Encode.object (Dict.toList d))
+                |> Result.map (\d -> JObject d)
 
-        Err _ ->
+        _ ->
             Err "@reverse value must be an object"
 
 
@@ -488,23 +485,23 @@ expandReverseProperty activeContext value =
 -- HELPERS
 
 
-ensureArray : Value -> Value
+ensureArray : JsonValue -> JsonValue
 ensureArray value =
-    case classifyValue value of
-        ArrayValue _ ->
+    case value of
+        JArray _ ->
             value
 
-        NullValue ->
-            Encode.list identity []
+        JNull ->
+            JArray []
 
         _ ->
-            Encode.list identity [ value ]
+            JArray [ value ]
 
 
-valueToList : Value -> List Value
+valueToList : JsonValue -> List JsonValue
 valueToList value =
-    case classifyValue value of
-        ArrayValue list ->
+    case value of
+        JArray list ->
             list
 
         _ ->

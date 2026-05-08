@@ -1,7 +1,6 @@
 # json-ld performance report
 
-Baseline (V1): vendored copies in `bench/src/V1/` (identical to current `../src`).
-V2–V4: optimized implementations in `bench/src/V{2,3,4}/`.
+Baseline (V1): vendored copies in `bench/src/V1/` (snapshot of original `../src`).
 
 ## Identified hot functions
 
@@ -79,3 +78,62 @@ V4 has too much combinator machinery (state tracking, row/col, `oneOf`
 backtracking) for N-Quads' simple grammar. It only wins on the long literal
 where `chompWhile`'s tight JS loop amortizes setup cost — but V3 still beats
 it there with a single `String.slice`.
+
+## V5: first-principles rethinking of classifyValue and isKeyword
+
+Rather than continuing to micro-optimize the V2 changes, we re-examined
+what these functions fundamentally need to do.
+
+### isKeyword → eliminated
+
+In `expandIri`, both `isKeyword value` and `String.startsWith "@" value`
+returned `value` unchanged. The `isKeyword` check was redundant — a single
+`String.startsWith "@"` covers both known keywords and unknown `@`-prefixed
+terms. The entire 23-element keyword lookup (whether `List.member` or
+`Set.member`) was replaced by one cheap string prefix check.
+
+### classifyValue → typed AST decoded once
+
+The old approach kept JSON-LD data as opaque `Json.Decode.Value` throughout
+expansion and RDF conversion. Every time the code needed to know a value's
+type, it called `classifyValue` — which tried up to 6 decoders sequentially.
+This happened ~15 times across `Expand.elm` and `ToRdf.elm`.
+
+The new approach decodes the input JSON into a recursive `JsonValue` type once
+at the entry point:
+
+```elm
+type JsonValue
+    = JNull | JString String | JNumber Float
+    | JBool Bool | JArray (List JsonValue) | JObject (Dict String JsonValue)
+```
+
+All subsequent type checks become zero-cost pattern matches. The single upfront
+`fromValue` decode replaces ~15 separate `classifyValue` calls, each of which
+performed trial-and-error decoding.
+
+### Changes applied to `src/`
+
+- `JsonValue.elm`: `classifyValue` replaced by `fromValue` (recursive decoder)
+  and `toValue` (recursive encoder)
+- `Context.elm`: `isKeyword` function deleted, `expandIri` uses
+  `String.startsWith "@"` directly
+- `Expand.elm`: works with `JsonValue` throughout — all `Encode.*` constructors
+  replaced with `JsonValue` constructors, all `Decode.decodeValue` extractions
+  replaced with pattern matches
+- `ToRdf.elm`: takes `JsonValue` instead of `Value`, all `classifyValue` calls
+  replaced with pattern matches
+- `JsonLd.elm`: converts `Value → JsonValue` at entry, `JsonValue → Value` at
+  exit for the public API
+
+### V5 results
+
+_Not yet benchmarked._ The structural improvements (eliminating ~15 decoder
+calls per document, removing keyword lookup entirely) should show measurable
+gains at the pipeline level (`expand_*`, `toRdf_*` benchmarks).
+
+### bench/ cleanup
+
+V2 vendored code removed (adopted optimizations now live in `src/`).
+V4 vendored code removed (dropped). V3 parser kept for comparison
+(not yet applied to `src/`).

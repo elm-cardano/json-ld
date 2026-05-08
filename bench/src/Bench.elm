@@ -36,27 +36,9 @@ module Bench exposing
     , v1_parse_10
     , v1_parse_100
     , v1_parse_long_literal
-    , v2_classify_array
-    , v2_classify_bool
-    , v2_classify_null
-    , v2_classify_number
-    , v2_classify_object
-    , v2_classify_string
-    , v2_expandIri_compact
-    , v2_expandIri_keyword
-    , v2_expandIri_term
-    , v2_expandIri_vocab
-    , v2_issuer_10
-    , v2_issuer_100
-    , v2_parse_10
-    , v2_parse_100
-    , v2_parse_long_literal
     , v3_parse_10
     , v3_parse_100
     , v3_parse_long_literal
-    , v4_parse_10
-    , v4_parse_100
-    , v4_parse_long_literal
     )
 
 {-| Benchmark functions for json-ld hot paths.
@@ -68,13 +50,13 @@ Each function takes `()` and exercises a pre-built input.
 Useful with elm-bench:
 
 ```sh
-# classifyValue
+# classifyValue (V1) vs fromValue (current)
 elm-bench -f Bench.classify_object -f Bench.v1_classify_object "()"
 
 # NQuads parsing
-elm-bench -f Bench.parse_100 -f Bench.v1_parse_100 "()"
+elm-bench -f Bench.parse_100 -f Bench.v1_parse_100 -f Bench.v3_parse_100 "()"
 
-# expandIri / isKeyword
+# expandIri
 elm-bench -f Bench.expandIri_keyword -f Bench.v1_expandIri_keyword "()"
 
 # IdentifierIssuer
@@ -93,19 +75,14 @@ import JsonLd.Internal.Canon.IdentifierIssuer as Issuer
 import JsonLd.Internal.Expansion.Context as Context
 import JsonLd.Internal.Expansion.Expand as Expand
 import JsonLd.Internal.Expansion.ToRdf as ToRdf
-import JsonLd.Internal.JsonValue as JsonValue
+import JsonLd.Internal.JsonValue as JsonValue exposing (JsonValue(..))
 import JsonLd.Internal.NQuads.Parse as Parse
 import JsonLd.Rdf exposing (Term(..), xsdString)
 import V1.ClassifyValue as V1ClassifyValue
 import V1.Context as V1Context
 import V1.IdentifierIssuer as V1Issuer
 import V1.NQuadsParse as V1Parse
-import V2.ClassifyValue as V2ClassifyValue
-import V2.Context as V2Context
-import V2.IdentifierIssuer as V2Issuer
-import V2.NQuadsParse as V2Parse
 import V3.NQuadsParse as V3Parse
-import V4.NQuadsParse as V4Parse
 
 
 
@@ -244,61 +221,69 @@ v1ExpandIriContext =
     }
 
 
-expandInput20 : Encode.Value
+expandInput20 : JsonValue
 expandInput20 =
-    Encode.object
-        (( "@id", Encode.string "http://example.org/thing" )
-            :: List.map
-                (\i ->
-                    ( "p" ++ String.fromInt i
-                    , Encode.string ("v" ++ String.fromInt i)
+    JObject
+        (Dict.fromList
+            (( "@id", JString "http://example.org/thing" )
+                :: List.map
+                    (\i ->
+                        ( "p" ++ String.fromInt i
+                        , JString ("v" ++ String.fromInt i)
+                        )
                     )
-                )
-                (List.range 0 19)
+                    (List.range 0 19)
+            )
         )
 
 
-expandInput100 : Encode.Value
+expandInput100 : JsonValue
 expandInput100 =
-    Encode.object
-        (( "@id", Encode.string "http://example.org/thing" )
-            :: List.map
-                (\i ->
-                    ( "p" ++ String.fromInt i
-                    , Encode.string ("v" ++ String.fromInt i)
+    JObject
+        (Dict.fromList
+            (( "@id", JString "http://example.org/thing" )
+                :: List.map
+                    (\i ->
+                        ( "p" ++ String.fromInt i
+                        , JString ("v" ++ String.fromInt i)
+                        )
                     )
-                )
-                (List.range 0 99)
+                    (List.range 0 99)
+            )
         )
 
 
-expandedForToRdf20 : Encode.Value
+expandedForToRdf20 : JsonValue
 expandedForToRdf20 =
-    Encode.object
-        (( "@id", Encode.string "http://example.org/thing" )
-            :: List.map
-                (\i ->
-                    ( "http://schema.org/p" ++ String.fromInt i
-                    , Encode.list identity
-                        [ Encode.object [ ( "@value", Encode.string ("v" ++ String.fromInt i) ) ] ]
+    JObject
+        (Dict.fromList
+            (( "@id", JString "http://example.org/thing" )
+                :: List.map
+                    (\i ->
+                        ( "http://schema.org/p" ++ String.fromInt i
+                        , JArray
+                            [ JObject (Dict.singleton "@value" (JString ("v" ++ String.fromInt i))) ]
+                        )
                     )
-                )
-                (List.range 0 19)
+                    (List.range 0 19)
+            )
         )
 
 
-expandedForToRdf100 : Encode.Value
+expandedForToRdf100 : JsonValue
 expandedForToRdf100 =
-    Encode.object
-        (( "@id", Encode.string "http://example.org/thing" )
-            :: List.map
-                (\i ->
-                    ( "http://schema.org/p" ++ String.fromInt i
-                    , Encode.list identity
-                        [ Encode.object [ ( "@value", Encode.string ("v" ++ String.fromInt i) ) ] ]
+    JObject
+        (Dict.fromList
+            (( "@id", JString "http://example.org/thing" )
+                :: List.map
+                    (\i ->
+                        ( "http://schema.org/p" ++ String.fromInt i
+                        , JArray
+                            [ JObject (Dict.singleton "@value" (JString ("v" ++ String.fromInt i))) ]
+                        )
                     )
-                )
-                (List.range 0 99)
+                    (List.range 0 99)
+            )
         )
 
 
@@ -355,58 +340,58 @@ canonDatasetCycle =
 
 
 
--- CLASSIFY VALUE (current)
+-- CLASSIFY VALUE / fromValue (current)
 
 
 classify_null : () -> Int
 classify_null () =
-    classifyTag (JsonValue.classifyValue jsonNull)
+    classifyTag (JsonValue.fromValue jsonNull)
 
 
 classify_string : () -> Int
 classify_string () =
-    classifyTag (JsonValue.classifyValue jsonString)
+    classifyTag (JsonValue.fromValue jsonString)
 
 
 classify_number : () -> Int
 classify_number () =
-    classifyTag (JsonValue.classifyValue jsonNumber)
+    classifyTag (JsonValue.fromValue jsonNumber)
 
 
 classify_bool : () -> Int
 classify_bool () =
-    classifyTag (JsonValue.classifyValue jsonBool)
+    classifyTag (JsonValue.fromValue jsonBool)
 
 
 classify_array : () -> Int
 classify_array () =
-    classifyTag (JsonValue.classifyValue jsonArray)
+    classifyTag (JsonValue.fromValue jsonArray)
 
 
 classify_object : () -> Int
 classify_object () =
-    classifyTag (JsonValue.classifyValue jsonObject)
+    classifyTag (JsonValue.fromValue jsonObject)
 
 
-classifyTag : JsonValue.JsonType -> Int
-classifyTag jt =
-    case jt of
-        JsonValue.NullValue ->
+classifyTag : JsonValue -> Int
+classifyTag jv =
+    case jv of
+        JNull ->
             0
 
-        JsonValue.StringValue _ ->
+        JString _ ->
             1
 
-        JsonValue.NumberValue _ ->
+        JNumber _ ->
             2
 
-        JsonValue.BoolValue _ ->
+        JBool _ ->
             3
 
-        JsonValue.ArrayValue _ ->
+        JArray _ ->
             4
 
-        JsonValue.ObjectValue _ ->
+        JObject _ ->
             5
 
 
@@ -612,12 +597,12 @@ v1IssueN ids issuer =
 -- EXPANSION (full pipeline, current only)
 
 
-expand_20 : () -> Result String Encode.Value
+expand_20 : () -> Result String JsonValue
 expand_20 () =
     Expand.expand expandIriContext Nothing expandInput20
 
 
-expand_100 : () -> Result String Encode.Value
+expand_100 : () -> Result String JsonValue
 expand_100 () =
     Expand.expand expandIriContext Nothing expandInput100
 
@@ -656,111 +641,6 @@ canonicalize_cycle () =
 
 
 
--- CLASSIFY VALUE (V2 optimized)
-
-
-v2_classify_null : () -> Int
-v2_classify_null () =
-    classifyTag (V2ClassifyValue.classifyValue jsonNull)
-
-
-v2_classify_string : () -> Int
-v2_classify_string () =
-    classifyTag (V2ClassifyValue.classifyValue jsonString)
-
-
-v2_classify_number : () -> Int
-v2_classify_number () =
-    classifyTag (V2ClassifyValue.classifyValue jsonNumber)
-
-
-v2_classify_bool : () -> Int
-v2_classify_bool () =
-    classifyTag (V2ClassifyValue.classifyValue jsonBool)
-
-
-v2_classify_array : () -> Int
-v2_classify_array () =
-    classifyTag (V2ClassifyValue.classifyValue jsonArray)
-
-
-v2_classify_object : () -> Int
-v2_classify_object () =
-    classifyTag (V2ClassifyValue.classifyValue jsonObject)
-
-
-
--- NQUADS PARSING (V2 optimized)
-
-
-v2_parse_10 : () -> Result String JsonLd.Rdf.Dataset
-v2_parse_10 () =
-    V2Parse.parse nquads10
-
-
-v2_parse_100 : () -> Result String JsonLd.Rdf.Dataset
-v2_parse_100 () =
-    V2Parse.parse nquads100
-
-
-v2_parse_long_literal : () -> Result String JsonLd.Rdf.Dataset
-v2_parse_long_literal () =
-    V2Parse.parse nquadsLongLiteral
-
-
-
--- EXPAND IRI (V2 optimized)
-
-
-v2_expandIri_keyword : () -> String
-v2_expandIri_keyword () =
-    V2Context.expandIri expandIriContext "@type" { vocab = True, documentRelative = False }
-
-
-v2_expandIri_term : () -> String
-v2_expandIri_term () =
-    V2Context.expandIri expandIriContext "name" { vocab = True, documentRelative = False }
-
-
-v2_expandIri_compact : () -> String
-v2_expandIri_compact () =
-    V2Context.expandIri expandIriContext "foaf:name" { vocab = True, documentRelative = False }
-
-
-v2_expandIri_vocab : () -> String
-v2_expandIri_vocab () =
-    V2Context.expandIri expandIriContext "unknownTerm" { vocab = True, documentRelative = False }
-
-
-
--- IDENTIFIER ISSUER (V2 optimized)
-
-
-v2_issuer_10 : () -> List String
-v2_issuer_10 () =
-    v2IssueN (List.take 10 blankNodeIds) (V2Issuer.new "c14n")
-
-
-v2_issuer_100 : () -> List String
-v2_issuer_100 () =
-    v2IssueN blankNodeIds (V2Issuer.new "c14n")
-
-
-v2IssueN : List String -> V2Issuer.IdentifierIssuer -> List String
-v2IssueN ids issuer =
-    case ids of
-        [] ->
-            V2Issuer.issuedOrder issuer
-
-        id :: rest ->
-            let
-                ( _, newIssuer ) =
-                    V2Issuer.getId id issuer
-            in
-            v2IssueN rest newIssuer
-
-
-
 -- NQUADS PARSING (V3 — delimiter-first bulk slicing)
 
 
@@ -777,22 +657,3 @@ v3_parse_100 () =
 v3_parse_long_literal : () -> Result String JsonLd.Rdf.Dataset
 v3_parse_long_literal () =
     V3Parse.parse nquadsLongLiteral
-
-
-
--- NQUADS PARSING (V4 — elm/parser)
-
-
-v4_parse_10 : () -> Result String JsonLd.Rdf.Dataset
-v4_parse_10 () =
-    V4Parse.parse nquads10
-
-
-v4_parse_100 : () -> Result String JsonLd.Rdf.Dataset
-v4_parse_100 () =
-    V4Parse.parse nquads100
-
-
-v4_parse_long_literal : () -> Result String JsonLd.Rdf.Dataset
-v4_parse_long_literal () =
-    V4Parse.parse nquadsLongLiteral

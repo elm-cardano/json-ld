@@ -13,6 +13,7 @@ import JsonLd.Canonicalize as Canonicalize
 import JsonLd.Internal.Expansion.Context as Context
 import JsonLd.Internal.Expansion.Expand as Expand
 import JsonLd.Internal.Expansion.ToRdf as ToRdf
+import JsonLd.Internal.JsonValue as JsonValue
 import JsonLd.Rdf exposing (Dataset)
 
 
@@ -21,14 +22,15 @@ Only inline contexts are supported.
 -}
 expand : Value -> Result String Value
 expand doc =
-    Expand.expand Context.emptyContext Nothing doc
+    Expand.expand Context.emptyContext Nothing (JsonValue.fromValue doc)
+        |> Result.map JsonValue.toValue
 
 
 {-| Expand a JSON-LD document and convert it to an RDF dataset.
 -}
 toRdf : Value -> Result String Dataset
 toRdf doc =
-    expand doc
+    Expand.expand Context.emptyContext Nothing (JsonValue.fromValue doc)
         |> Result.map ToRdf.toRdf
 
 

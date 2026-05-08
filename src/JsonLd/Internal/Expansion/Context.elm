@@ -301,10 +301,7 @@ createTermDefinitionFromObject activeContext term defDict =
 
 expandIri : ActiveContext -> String -> { vocab : Bool, documentRelative : Bool } -> String
 expandIri activeContext value options =
-    if isKeyword value then
-        value
-
-    else if String.startsWith "@" value then
+    if String.startsWith "@" value then
         value
 
     else
@@ -421,34 +418,6 @@ getAuthority uri =
         [] ->
             uri
 
-
-isKeyword : String -> Bool
-isKeyword value =
-    List.member value
-        [ "@base"
-        , "@container"
-        , "@context"
-        , "@direction"
-        , "@graph"
-        , "@id"
-        , "@import"
-        , "@included"
-        , "@index"
-        , "@json"
-        , "@language"
-        , "@list"
-        , "@nest"
-        , "@none"
-        , "@prefix"
-        , "@propagate"
-        , "@protected"
-        , "@reverse"
-        , "@set"
-        , "@type"
-        , "@value"
-        , "@version"
-        , "@vocab"
-        ]
 
 
 isPrefixCandidate : String -> Bool

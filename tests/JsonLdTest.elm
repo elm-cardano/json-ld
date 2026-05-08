@@ -109,7 +109,7 @@ expansionTests =
                 in
                 JsonLd.expand input
                     |> Result.map (Encode.encode 0)
-                    |> Expect.equal (Ok """{"http://schema.org/name":[{"@value":"Alice","@language":"en"}]}""")
+                    |> Expect.equal (Ok """{"http://schema.org/name":[{"@language":"en","@value":"Alice"}]}""")
         , test "expand with compact IRI" <|
             \_ ->
                 let

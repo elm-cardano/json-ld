@@ -5,7 +5,7 @@ import Expect
 import Json.Encode as Encode
 import JsonLd.Internal.Canon.IdentifierIssuer as Issuer
 import JsonLd.Internal.Expansion.Context as Context
-import JsonLd.Internal.JsonValue as JsonValue
+import JsonLd.Internal.JsonValue as JsonValue exposing (JsonValue(..))
 import JsonLd.Internal.NQuads.Parse as Parse
 import JsonLd.Rdf exposing (Term(..), xsdString)
 import Test exposing (Test, describe, test)
@@ -13,32 +13,23 @@ import V1.ClassifyValue as V1ClassifyValue
 import V1.Context as V1Context
 import V1.IdentifierIssuer as V1Issuer
 import V1.NQuadsParse as V1Parse
-import V2.ClassifyValue as V2ClassifyValue
-import V2.Context as V2Context
-import V2.IdentifierIssuer as V2Issuer
-import V2.NQuadsParse as V2Parse
 import V3.NQuadsParse as V3Parse
-import V4.NQuadsParse as V4Parse
+
 
 
 suite : Test
 suite =
-    describe "Cross-check V1 vs Current vs V2"
+    describe "Cross-check V1 vs Current"
         [ classifyValueTests
         , nquadsParseTests
         , expandIriTests
         , identifierIssuerTests
-        , v2ClassifyValueTests
-        , v2NquadsParseTests
-        , v2ExpandIriTests
-        , v2IdentifierIssuerTests
         , v3NquadsParseTests
-        , v4NquadsParseTests
         ]
 
 
 
--- CLASSIFY VALUE
+-- CLASSIFY VALUE / fromValue
 
 
 classifyValues : List ( String, Encode.Value )
@@ -60,7 +51,7 @@ classifyValues =
 
 classifyValueTests : Test
 classifyValueTests =
-    describe "classifyValue"
+    describe "fromValue vs V1 classifyValue"
         (List.map
             (\( label, value ) ->
                 test label <|
@@ -70,29 +61,29 @@ classifyValueTests =
                             v1 =
                                 v1ClassifyToString (V1ClassifyValue.classifyValue value)
 
-                            v2 : String
-                            v2 =
-                                classifyToString (JsonValue.classifyValue value)
+                            current : String
+                            current =
+                                jsonValueToString (JsonValue.fromValue value)
                         in
-                        v2 |> Expect.equal v1
+                        current |> Expect.equal v1
             )
             classifyValues
         )
 
 
-classifyToString : JsonValue.JsonType -> String
-classifyToString jt =
-    case jt of
-        JsonValue.NullValue ->
+jsonValueToString : JsonValue -> String
+jsonValueToString jv =
+    case jv of
+        JNull ->
             "null"
 
-        JsonValue.StringValue s ->
+        JString s ->
             "string:" ++ s
 
-        JsonValue.NumberValue n ->
+        JNumber n ->
             "number:" ++ String.fromFloat n
 
-        JsonValue.BoolValue b ->
+        JBool b ->
             "bool:"
                 ++ (if b then
                         "true"
@@ -101,10 +92,10 @@ classifyToString jt =
                         "false"
                    )
 
-        JsonValue.ArrayValue items ->
+        JArray items ->
             "array:" ++ String.fromInt (List.length items)
 
-        JsonValue.ObjectValue dict ->
+        JObject dict ->
             "object:" ++ String.join "," (List.sort (Dict.keys dict))
 
 
@@ -193,11 +184,11 @@ nquadsParseTests =
                             v1 =
                                 V1Parse.parse input
 
-                            v2 : Result String JsonLd.Rdf.Dataset
-                            v2 =
+                            current : Result String JsonLd.Rdf.Dataset
+                            current =
                                 Parse.parse input
                         in
-                        v2 |> Expect.equal v1
+                        current |> Expect.equal v1
             )
             nquadsInputs
         )
@@ -296,11 +287,11 @@ expandIriTests =
                             v1 =
                                 V1Context.expandIri v1ExpandIriCtx input options
 
-                            v2 : String
-                            v2 =
+                            current : String
+                            current =
                                 Context.expandIri expandIriCtx input options
                         in
-                        v2 |> Expect.equal v1
+                        current |> Expect.equal v1
             )
             expandIriCases
         )
@@ -324,11 +315,11 @@ identifierIssuerTests =
                     v1 =
                         v1IssueAll ids (V1Issuer.new "c14n")
 
-                    v2 : List String
-                    v2 =
+                    current : List String
+                    current =
                         issueAll ids (Issuer.new "c14n")
                 in
-                v2 |> Expect.equal v1
+                current |> Expect.equal v1
         , test "100 IDs produce same order" <|
             \_ ->
                 let
@@ -340,11 +331,11 @@ identifierIssuerTests =
                     v1 =
                         v1IssueAll ids (V1Issuer.new "c14n")
 
-                    v2 : List String
-                    v2 =
+                    current : List String
+                    current =
                         issueAll ids (Issuer.new "c14n")
                 in
-                v2 |> Expect.equal v1
+                current |> Expect.equal v1
         , test "10 IDs produce same mapping" <|
             \_ ->
                 let
@@ -356,11 +347,11 @@ identifierIssuerTests =
                     v1 =
                         v1IssueAllMappings ids (V1Issuer.new "c14n")
 
-                    v2 : List ( String, String )
-                    v2 =
+                    current : List ( String, String )
+                    current =
                         issueAllMappings ids (Issuer.new "c14n")
                 in
-                v2 |> Expect.equal v1
+                current |> Expect.equal v1
         ]
 
 
@@ -415,156 +406,7 @@ v1IssueAllMappings ids issuer =
 
 
 
--- V2 CROSS-CHECKS
-
-
-v2ClassifyValueTests : Test
-v2ClassifyValueTests =
-    describe "V2 classifyValue"
-        (List.map
-            (\( label, value ) ->
-                test label <|
-                    \_ ->
-                        let
-                            current : String
-                            current =
-                                classifyToString (JsonValue.classifyValue value)
-
-                            v2 : String
-                            v2 =
-                                classifyToString (V2ClassifyValue.classifyValue value)
-                        in
-                        v2 |> Expect.equal current
-            )
-            classifyValues
-        )
-
-
-v2NquadsParseTests : Test
-v2NquadsParseTests =
-    describe "V2 NQuads parse"
-        (List.map
-            (\( label, input ) ->
-                test label <|
-                    \_ ->
-                        let
-                            current : Result String JsonLd.Rdf.Dataset
-                            current =
-                                Parse.parse input
-
-                            v2 : Result String JsonLd.Rdf.Dataset
-                            v2 =
-                                V2Parse.parse input
-                        in
-                        v2 |> Expect.equal current
-            )
-            nquadsInputs
-        )
-
-
-v2ExpandIriTests : Test
-v2ExpandIriTests =
-    describe "V2 expandIri"
-        (List.map
-            (\( label, input, options ) ->
-                test label <|
-                    \_ ->
-                        let
-                            current : String
-                            current =
-                                Context.expandIri expandIriCtx input options
-
-                            v2 : String
-                            v2 =
-                                V2Context.expandIri expandIriCtx input options
-                        in
-                        v2 |> Expect.equal current
-            )
-            expandIriCases
-        )
-
-
-v2IdentifierIssuerTests : Test
-v2IdentifierIssuerTests =
-    describe "V2 IdentifierIssuer"
-        [ test "10 IDs produce same order" <|
-            \_ ->
-                let
-                    ids : List String
-                    ids =
-                        List.range 0 9 |> List.map (\i -> "b" ++ String.fromInt i)
-
-                    current : List String
-                    current =
-                        issueAll ids (Issuer.new "c14n")
-
-                    v2 : List String
-                    v2 =
-                        v2IssueAll ids (V2Issuer.new "c14n")
-                in
-                v2 |> Expect.equal current
-        , test "100 IDs produce same order" <|
-            \_ ->
-                let
-                    ids : List String
-                    ids =
-                        List.range 0 99 |> List.map (\i -> "b" ++ String.fromInt i)
-
-                    current : List String
-                    current =
-                        issueAll ids (Issuer.new "c14n")
-
-                    v2 : List String
-                    v2 =
-                        v2IssueAll ids (V2Issuer.new "c14n")
-                in
-                v2 |> Expect.equal current
-        , test "10 IDs produce same mapping" <|
-            \_ ->
-                let
-                    ids : List String
-                    ids =
-                        List.range 0 9 |> List.map (\i -> "b" ++ String.fromInt i)
-
-                    current : List ( String, String )
-                    current =
-                        issueAllMappings ids (Issuer.new "c14n")
-
-                    v2 : List ( String, String )
-                    v2 =
-                        v2IssueAllMappings ids (V2Issuer.new "c14n")
-                in
-                v2 |> Expect.equal current
-        ]
-
-
-v2IssueAll : List String -> V2Issuer.IdentifierIssuer -> List String
-v2IssueAll ids issuer =
-    case ids of
-        [] ->
-            V2Issuer.issuedOrder issuer
-
-        id :: rest ->
-            v2IssueAll rest (Tuple.second (V2Issuer.getId id issuer))
-
-
-v2IssueAllMappings : List String -> V2Issuer.IdentifierIssuer -> List ( String, String )
-v2IssueAllMappings ids issuer =
-    case ids of
-        [] ->
-            V2Issuer.issuedOrder issuer
-                |> List.filterMap
-                    (\oldId ->
-                        V2Issuer.getExistingId oldId issuer
-                            |> Maybe.map (\newId -> ( oldId, newId ))
-                    )
-
-        id :: rest ->
-            v2IssueAllMappings rest (Tuple.second (V2Issuer.getId id issuer))
-
-
-
--- V3 / V4 CROSS-CHECKS (parsing only)
+-- V3 CROSS-CHECKS (parsing only)
 
 
 v3NquadsParseTests : Test
@@ -584,28 +426,6 @@ v3NquadsParseTests =
                                 V3Parse.parse input
                         in
                         v3 |> Expect.equal current
-            )
-            nquadsInputs
-        )
-
-
-v4NquadsParseTests : Test
-v4NquadsParseTests =
-    describe "V4 NQuads parse"
-        (List.map
-            (\( label, input ) ->
-                test label <|
-                    \_ ->
-                        let
-                            current : Result String JsonLd.Rdf.Dataset
-                            current =
-                                Parse.parse input
-
-                            v4 : Result String JsonLd.Rdf.Dataset
-                            v4 =
-                                V4Parse.parse input
-                        in
-                        v4 |> Expect.equal current
             )
             nquadsInputs
         )

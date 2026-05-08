@@ -1,8 +1,7 @@
 module JsonLd.Internal.Expansion.ToRdf exposing (toRdf)
 
 import Dict exposing (Dict)
-import Json.Decode as Decode exposing (Value)
-import JsonLd.Internal.JsonValue exposing (JsonType(..), classifyValue)
+import JsonLd.Internal.JsonValue exposing (JsonValue(..))
 import JsonLd.Rdf exposing (Dataset, Quad, Term(..), rdfFirst, rdfLangString, rdfNil, rdfRest, rdfType, xsdString)
 
 
@@ -10,12 +9,12 @@ type alias BlankNodeState =
     { counter : Int }
 
 
-toRdf : Value -> Dataset
+toRdf : JsonValue -> Dataset
 toRdf expandedDoc =
     let
         ( quads, _ ) =
-            case classifyValue expandedDoc of
-                ArrayValue items ->
+            case expandedDoc of
+                JArray items ->
                     List.foldl
                         (\item ( acc, state ) ->
                             let
@@ -27,7 +26,7 @@ toRdf expandedDoc =
                         ( [], { counter = 0 } )
                         items
 
-                ObjectValue _ ->
+                JObject _ ->
                     processNode expandedDoc Nothing { counter = 0 }
 
                 _ ->
@@ -36,34 +35,29 @@ toRdf expandedDoc =
     quads
 
 
-processNode : Value -> Maybe Term -> BlankNodeState -> ( List Quad, BlankNodeState )
+processNode : JsonValue -> Maybe Term -> BlankNodeState -> ( List Quad, BlankNodeState )
 processNode node graphName state =
-    case classifyValue node of
-        ObjectValue dict ->
+    case node of
+        JObject dict ->
             processNodeObject dict graphName state
 
         _ ->
             ( [], state )
 
 
-processNodeObject : Dict String Value -> Maybe Term -> BlankNodeState -> ( List Quad, BlankNodeState )
+processNodeObject : Dict String JsonValue -> Maybe Term -> BlankNodeState -> ( List Quad, BlankNodeState )
 processNodeObject dict graphName state =
     let
         ( subject, state1 ) =
             case Dict.get "@id" dict of
-                Just idVal ->
-                    case Decode.decodeValue Decode.string idVal of
-                        Ok idStr ->
-                            if String.startsWith "_:" idStr then
-                                ( BlankNode (String.dropLeft 2 idStr), state )
+                Just (JString idStr) ->
+                    if String.startsWith "_:" idStr then
+                        ( BlankNode (String.dropLeft 2 idStr), state )
 
-                            else
-                                ( Iri idStr, state )
+                    else
+                        ( Iri idStr, state )
 
-                        Err _ ->
-                            generateBlankNode state
-
-                Nothing ->
+                _ ->
                     generateBlankNode state
     in
     case Dict.get "@graph" dict of
@@ -81,10 +75,10 @@ processNodeObject dict graphName state =
             processProperties subject dict graphName state1
 
 
-processGraphValue : Value -> Term -> BlankNodeState -> ( List Quad, BlankNodeState )
+processGraphValue : JsonValue -> Term -> BlankNodeState -> ( List Quad, BlankNodeState )
 processGraphValue graphVal graphLabel state =
-    case classifyValue graphVal of
-        ArrayValue items ->
+    case graphVal of
+        JArray items ->
             List.foldl
                 (\item ( acc, st ) ->
                     let
@@ -100,7 +94,7 @@ processGraphValue graphVal graphLabel state =
             processNode graphVal (Just graphLabel) state
 
 
-processProperties : Term -> Dict String Value -> Maybe Term -> BlankNodeState -> ( List Quad, BlankNodeState )
+processProperties : Term -> Dict String JsonValue -> Maybe Term -> BlankNodeState -> ( List Quad, BlankNodeState )
 processProperties subject dict graphName state =
     dict
         |> Dict.foldl
@@ -136,25 +130,25 @@ processProperties subject dict graphName state =
             ( [], state )
 
 
-processTypeProperty : Term -> Value -> Maybe Term -> List Quad
+processTypeProperty : Term -> JsonValue -> Maybe Term -> List Quad
 processTypeProperty subject typeVal graphName =
     let
         types : List String
         types =
-            case classifyValue typeVal of
-                ArrayValue items ->
+            case typeVal of
+                JArray items ->
                     List.filterMap
                         (\item ->
-                            case Decode.decodeValue Decode.string item of
-                                Ok s ->
+                            case item of
+                                JString s ->
                                     Just s
 
-                                Err _ ->
+                                _ ->
                                     Nothing
                         )
                         items
 
-                StringValue s ->
+                JString s ->
                     [ s ]
 
                 _ ->
@@ -171,10 +165,10 @@ processTypeProperty subject typeVal graphName =
         types
 
 
-processReverseProperty : Term -> Value -> Maybe Term -> BlankNodeState -> ( List Quad, BlankNodeState )
+processReverseProperty : Term -> JsonValue -> Maybe Term -> BlankNodeState -> ( List Quad, BlankNodeState )
 processReverseProperty subject reverseVal graphName state =
-    case classifyValue reverseVal of
-        ObjectValue reverseDict ->
+    case reverseVal of
+        JObject reverseDict ->
             reverseDict
                 |> Dict.foldl
                     (\property values ( acc, st ) ->
@@ -190,10 +184,10 @@ processReverseProperty subject reverseVal graphName state =
             ( [], state )
 
 
-processReverseValues : Term -> String -> Value -> Maybe Term -> BlankNodeState -> ( List Quad, BlankNodeState )
+processReverseValues : Term -> String -> JsonValue -> Maybe Term -> BlankNodeState -> ( List Quad, BlankNodeState )
 processReverseValues object property values graphName state =
-    case classifyValue values of
-        ArrayValue items ->
+    case values of
+        JArray items ->
             List.foldl
                 (\item ( acc, st ) ->
                     let
@@ -222,10 +216,10 @@ processReverseValues object property values graphName state =
             ( [], state )
 
 
-processPropertyValues : Term -> String -> Value -> Maybe Term -> BlankNodeState -> ( List Quad, BlankNodeState )
+processPropertyValues : Term -> String -> JsonValue -> Maybe Term -> BlankNodeState -> ( List Quad, BlankNodeState )
 processPropertyValues subject property values graphName state =
-    case classifyValue values of
-        ArrayValue items ->
+    case values of
+        JArray items ->
             List.foldl
                 (\item ( acc, st ) ->
                     let
@@ -241,10 +235,10 @@ processPropertyValues subject property values graphName state =
             processPropertyValue subject property values graphName state
 
 
-processPropertyValue : Term -> String -> Value -> Maybe Term -> BlankNodeState -> ( List Quad, BlankNodeState )
+processPropertyValue : Term -> String -> JsonValue -> Maybe Term -> BlankNodeState -> ( List Quad, BlankNodeState )
 processPropertyValue subject property value graphName state =
-    case classifyValue value of
-        ObjectValue dict ->
+    case value of
+        JObject dict ->
             if Dict.member "@value" dict then
                 let
                     object : Maybe Term
@@ -269,19 +263,14 @@ processPropertyValue subject property value graphName state =
                     nodeSubject : Term
                     nodeSubject =
                         case Dict.get "@id" dict of
-                            Just idVal ->
-                                case Decode.decodeValue Decode.string idVal of
-                                    Ok idStr ->
-                                        if String.startsWith "_:" idStr then
-                                            BlankNode (String.dropLeft 2 idStr)
+                            Just (JString idStr) ->
+                                if String.startsWith "_:" idStr then
+                                    BlankNode (String.dropLeft 2 idStr)
 
-                                        else
-                                            Iri idStr
+                                else
+                                    Iri idStr
 
-                                    Err _ ->
-                                        getSubjectFromQuads nodeQuads
-
-                            Nothing ->
+                            _ ->
                                 getSubjectFromQuads nodeQuads
 
                     linkQuad : Quad
@@ -294,39 +283,34 @@ processPropertyValue subject property value graphName state =
             ( [], state )
 
 
-processListValue : Term -> String -> Dict String Value -> Maybe Term -> BlankNodeState -> ( List Quad, BlankNodeState )
+processListValue : Term -> String -> Dict String JsonValue -> Maybe Term -> BlankNodeState -> ( List Quad, BlankNodeState )
 processListValue subject property dict graphName state =
     case Dict.get "@list" dict of
-        Just listVal ->
-            case classifyValue listVal of
-                ArrayValue items ->
-                    if List.isEmpty items then
-                        ( [ { subject = subject
-                            , predicate = property
-                            , object = Iri rdfNil
-                            , graph = graphName
-                            }
-                          ]
-                        , state
-                        )
+        Just (JArray items) ->
+            if List.isEmpty items then
+                ( [ { subject = subject
+                    , predicate = property
+                    , object = Iri rdfNil
+                    , graph = graphName
+                    }
+                  ]
+                , state
+                )
 
-                    else
-                        let
-                            ( listHead, quads, finalState ) =
-                                buildRdfList items graphName state
-                        in
-                        ( { subject = subject, predicate = property, object = listHead, graph = graphName } :: quads
-                        , finalState
-                        )
+            else
+                let
+                    ( listHead, quads, finalState ) =
+                        buildRdfList items graphName state
+                in
+                ( { subject = subject, predicate = property, object = listHead, graph = graphName } :: quads
+                , finalState
+                )
 
-                _ ->
-                    ( [], state )
-
-        Nothing ->
+        _ ->
             ( [], state )
 
 
-buildRdfList : List Value -> Maybe Term -> BlankNodeState -> ( Term, List Quad, BlankNodeState )
+buildRdfList : List JsonValue -> Maybe Term -> BlankNodeState -> ( Term, List Quad, BlankNodeState )
 buildRdfList items graphName state =
     case items of
         [] ->
@@ -350,129 +334,131 @@ buildRdfList items graphName state =
             ( node, itemQuads ++ restQuad :: restQuads, state3 )
 
 
-valueObjectToTerm : Dict String Value -> Maybe Term
+valueObjectToTerm : Dict String JsonValue -> Maybe Term
 valueObjectToTerm dict =
     case Dict.get "@value" dict of
-        Just val ->
-            case classifyValue val of
-                NullValue ->
-                    Nothing
+        Just JNull ->
+            Nothing
 
-                StringValue s ->
-                    let
-                        language : Maybe String
-                        language =
-                            Dict.get "@language" dict
-                                |> Maybe.andThen
-                                    (\v ->
-                                        case Decode.decodeValue Decode.string v of
-                                            Ok lang ->
-                                                Just lang
+        Just (JString s) ->
+            let
+                language : Maybe String
+                language =
+                    Dict.get "@language" dict
+                        |> Maybe.andThen
+                            (\v ->
+                                case v of
+                                    JString lang ->
+                                        Just lang
 
-                                            Err _ ->
-                                                Nothing
-                                    )
+                                    _ ->
+                                        Nothing
+                            )
 
-                        datatype : String
-                        datatype =
-                            Dict.get "@type" dict
-                                |> Maybe.andThen
-                                    (\v ->
-                                        case Decode.decodeValue Decode.string v of
-                                            Ok dt ->
-                                                Just dt
+                datatype : String
+                datatype =
+                    Dict.get "@type" dict
+                        |> Maybe.andThen
+                            (\v ->
+                                case v of
+                                    JString dt ->
+                                        Just dt
 
-                                            Err _ ->
-                                                Nothing
-                                    )
-                                |> Maybe.withDefault
-                                    (if language /= Nothing then
-                                        rdfLangString
+                                    _ ->
+                                        Nothing
+                            )
+                        |> Maybe.withDefault
+                            (if language /= Nothing then
+                                rdfLangString
 
-                                     else
-                                        xsdString
-                                    )
-                    in
-                    Just (LiteralTerm { value = s, datatype = datatype, language = language })
+                             else
+                                xsdString
+                            )
+            in
+            Just (LiteralTerm { value = s, datatype = datatype, language = language })
 
-                BoolValue b ->
-                    Just
-                        (LiteralTerm
-                            { value =
-                                if b then
-                                    "true"
+        Just (JBool b) ->
+            Just
+                (LiteralTerm
+                    { value =
+                        if b then
+                            "true"
 
-                                else
-                                    "false"
-                            , datatype =
-                                Dict.get "@type" dict
-                                    |> Maybe.andThen (\v -> Decode.decodeValue Decode.string v |> Result.toMaybe)
-                                    |> Maybe.withDefault "http://www.w3.org/2001/XMLSchema#boolean"
-                            , language = Nothing
-                            }
-                        )
+                        else
+                            "false"
+                    , datatype =
+                        Dict.get "@type" dict
+                            |> Maybe.andThen
+                                (\v ->
+                                    case v of
+                                        JString dt ->
+                                            Just dt
 
-                NumberValue n ->
-                    let
-                        defaultType : String
-                        defaultType =
-                            if toFloat (round n) == n then
-                                "http://www.w3.org/2001/XMLSchema#integer"
+                                        _ ->
+                                            Nothing
+                                )
+                            |> Maybe.withDefault "http://www.w3.org/2001/XMLSchema#boolean"
+                    , language = Nothing
+                    }
+                )
 
-                            else
-                                "http://www.w3.org/2001/XMLSchema#double"
+        Just (JNumber n) ->
+            let
+                defaultType : String
+                defaultType =
+                    if toFloat (round n) == n then
+                        "http://www.w3.org/2001/XMLSchema#integer"
 
-                        datatype : String
-                        datatype =
-                            Dict.get "@type" dict
-                                |> Maybe.andThen (\v -> Decode.decodeValue Decode.string v |> Result.toMaybe)
-                                |> Maybe.withDefault defaultType
+                    else
+                        "http://www.w3.org/2001/XMLSchema#double"
 
-                        valueStr : String
-                        valueStr =
-                            if datatype == "http://www.w3.org/2001/XMLSchema#integer" then
-                                String.fromInt (round n)
+                datatype : String
+                datatype =
+                    Dict.get "@type" dict
+                        |> Maybe.andThen
+                            (\v ->
+                                case v of
+                                    JString dt ->
+                                        Just dt
 
-                            else
-                                formatDouble n
-                    in
-                    Just
-                        (LiteralTerm
-                            { value = valueStr
-                            , datatype = datatype
-                            , language = Nothing
-                            }
-                        )
+                                    _ ->
+                                        Nothing
+                            )
+                        |> Maybe.withDefault defaultType
 
-                _ ->
-                    Nothing
+                valueStr : String
+                valueStr =
+                    if datatype == "http://www.w3.org/2001/XMLSchema#integer" then
+                        String.fromInt (round n)
 
-        Nothing ->
+                    else
+                        formatDouble n
+            in
+            Just
+                (LiteralTerm
+                    { value = valueStr
+                    , datatype = datatype
+                    , language = Nothing
+                    }
+                )
+
+        _ ->
             Nothing
 
 
-valueToTerm : Value -> BlankNodeState -> ( Maybe Term, BlankNodeState )
+valueToTerm : JsonValue -> BlankNodeState -> ( Maybe Term, BlankNodeState )
 valueToTerm value state =
-    case classifyValue value of
-        ObjectValue dict ->
+    case value of
+        JObject dict ->
             case Dict.get "@id" dict of
-                Just idVal ->
-                    case Decode.decodeValue Decode.string idVal of
-                        Ok idStr ->
-                            if String.startsWith "_:" idStr then
-                                ( Just (BlankNode (String.dropLeft 2 idStr)), state )
+                Just (JString idStr) ->
+                    if String.startsWith "_:" idStr then
+                        ( Just (BlankNode (String.dropLeft 2 idStr)), state )
 
-                            else
-                                ( Just (Iri idStr), state )
+                    else
+                        ( Just (Iri idStr), state )
 
-                        Err _ ->
-                            let
-                                ( bn, newState ) =
-                                    generateBlankNode state
-                            in
-                            ( Just bn, newState )
-
-                Nothing ->
+                _ ->
                     let
                         ( bn, newState ) =
                             generateBlankNode state
