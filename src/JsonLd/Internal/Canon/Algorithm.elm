@@ -212,7 +212,6 @@ substituteTermFirstDegree refId term =
             term
 
 
-
 computeRelatedEdges : State -> State
 computeRelatedEdges state =
     { state
@@ -433,7 +432,9 @@ type alias PermResult =
 
 tryPermutations : State -> List String -> IdentifierIssuer -> Int -> Result String PermResult
 tryPermutations state blankNodeList issuer remainingCalls =
-    iteratePermutations state issuer (List.sort blankNodeList)
+    iteratePermutations state
+        issuer
+        (List.sort blankNodeList)
         { path = "", issuer = issuer, remainingCalls = remainingCalls }
 
 
