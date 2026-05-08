@@ -2,7 +2,7 @@ module NQuadsTest exposing (suite)
 
 import Expect
 import JsonLd.NQuads as NQuads
-import JsonLd.Rdf exposing (Term(..), rdfLangString, xsdString)
+import JsonLd.Rdf exposing (Dataset, Term(..), rdfLangString, xsdString)
 import Test exposing (Test, describe, test)
 
 
@@ -33,6 +33,7 @@ serializationTests =
         [ test "simple triple with IRIs" <|
             \_ ->
                 let
+                    dataset : Dataset
                     dataset =
                         [ { subject = Iri "http://example.org/s"
                           , predicate = "http://example.org/p"
@@ -46,6 +47,7 @@ serializationTests =
         , test "triple with blank node subject" <|
             \_ ->
                 let
+                    dataset : Dataset
                     dataset =
                         [ { subject = BlankNode "b0"
                           , predicate = "http://example.org/p"
@@ -59,6 +61,7 @@ serializationTests =
         , test "plain string literal" <|
             \_ ->
                 let
+                    dataset : Dataset
                     dataset =
                         [ { subject = Iri "http://example.org/s"
                           , predicate = "http://example.org/p"
@@ -72,6 +75,7 @@ serializationTests =
         , test "language-tagged literal" <|
             \_ ->
                 let
+                    dataset : Dataset
                     dataset =
                         [ { subject = Iri "http://example.org/s"
                           , predicate = "http://example.org/p"
@@ -85,6 +89,7 @@ serializationTests =
         , test "typed literal" <|
             \_ ->
                 let
+                    dataset : Dataset
                     dataset =
                         [ { subject = Iri "http://example.org/s"
                           , predicate = "http://example.org/p"
@@ -98,6 +103,7 @@ serializationTests =
         , test "quad with named graph" <|
             \_ ->
                 let
+                    dataset : Dataset
                     dataset =
                         [ { subject = Iri "http://example.org/s"
                           , predicate = "http://example.org/p"
@@ -111,6 +117,7 @@ serializationTests =
         , test "escaping special characters" <|
             \_ ->
                 let
+                    dataset : Dataset
                     dataset =
                         [ { subject = Iri "http://example.org/s"
                           , predicate = "http://example.org/p"
@@ -124,6 +131,7 @@ serializationTests =
         , test "multiple quads" <|
             \_ ->
                 let
+                    dataset : Dataset
                     dataset =
                         [ { subject = Iri "http://example.org/s1"
                           , predicate = "http://example.org/p"
@@ -272,6 +280,7 @@ roundTripTests =
         [ test "simple triple round-trips" <|
             \_ ->
                 let
+                    original : Dataset
                     original =
                         [ { subject = Iri "http://example.org/s"
                           , predicate = "http://example.org/p"
@@ -280,6 +289,7 @@ roundTripTests =
                           }
                         ]
 
+                    serialized : String
                     serialized =
                         NQuads.serialize original
                 in
@@ -288,6 +298,7 @@ roundTripTests =
         , test "complex dataset round-trips" <|
             \_ ->
                 let
+                    original : Dataset
                     original =
                         [ { subject = Iri "http://example.org/s"
                           , predicate = "http://example.org/p"
@@ -306,6 +317,7 @@ roundTripTests =
                           }
                         ]
 
+                    serialized : String
                     serialized =
                         NQuads.serialize original
                 in

@@ -1,10 +1,10 @@
 module CanonicalizeTest exposing (suite)
 
-import Dict
+import Dict exposing (Dict)
 import Expect
 import JsonLd.Canonicalize as Canonicalize
 import JsonLd.NQuads as NQuads
-import JsonLd.Rdf exposing (Term(..), xsdString)
+import JsonLd.Rdf exposing (Dataset, Term(..), xsdString)
 import Test exposing (Test, describe, test)
 
 
@@ -23,6 +23,7 @@ basicTests =
         [ test "dataset with no blank nodes is sorted" <|
             \_ ->
                 let
+                    dataset : Dataset
                     dataset =
                         [ { subject = Iri "http://example.org/b"
                           , predicate = "http://example.org/p"
@@ -36,6 +37,7 @@ basicTests =
                           }
                         ]
 
+                    result : String
                     result =
                         Canonicalize.canonicalize dataset
                 in
@@ -59,6 +61,7 @@ blankNodeTests =
         [ test "single blank node gets canonical label" <|
             \_ ->
                 let
+                    dataset : Dataset
                     dataset =
                         [ { subject = BlankNode "x"
                           , predicate = "http://example.org/p"
@@ -67,6 +70,7 @@ blankNodeTests =
                           }
                         ]
 
+                    result : String
                     result =
                         Canonicalize.canonicalize dataset
                 in
@@ -75,6 +79,7 @@ blankNodeTests =
         , test "two distinct blank nodes get canonical labels" <|
             \_ ->
                 let
+                    dataset : Dataset
                     dataset =
                         [ { subject = BlankNode "x"
                           , predicate = "http://example.org/p"
@@ -88,6 +93,7 @@ blankNodeTests =
                           }
                         ]
 
+                    result : String
                     result =
                         Canonicalize.canonicalize dataset
                 in
@@ -101,6 +107,7 @@ blankNodeTests =
         , test "canonicalizeToMap returns identifier mapping" <|
             \_ ->
                 let
+                    dataset : Dataset
                     dataset =
                         [ { subject = BlankNode "myNode"
                           , predicate = "http://example.org/p"
@@ -109,6 +116,7 @@ blankNodeTests =
                           }
                         ]
 
+                    mapping : Dict String String
                     mapping =
                         Canonicalize.canonicalizeToMap dataset
                 in

@@ -110,6 +110,7 @@ processProperties subject dict graphName state =
 
                 else if property == "@type" then
                     let
+                        typeQuads : List Quad
                         typeQuads =
                             processTypeProperty subject values graphName
                     in
@@ -138,6 +139,7 @@ processProperties subject dict graphName state =
 processTypeProperty : Term -> Value -> Maybe Term -> List Quad
 processTypeProperty subject typeVal graphName =
     let
+        types : List String
         types =
             case classifyValue typeVal of
                 ArrayValue items ->
@@ -245,6 +247,7 @@ processPropertyValue subject property value graphName state =
         ObjectValue dict ->
             if Dict.member "@value" dict then
                 let
+                    object : Maybe Term
                     object =
                         valueObjectToTerm dict
                 in
@@ -263,6 +266,7 @@ processPropertyValue subject property value graphName state =
                     ( nodeQuads, newState ) =
                         processNode value graphName state
 
+                    nodeSubject : Term
                     nodeSubject =
                         case Dict.get "@id" dict of
                             Just idVal ->
@@ -280,6 +284,7 @@ processPropertyValue subject property value graphName state =
                             Nothing ->
                                 getSubjectFromQuads nodeQuads
 
+                    linkQuad : Quad
                     linkQuad =
                         { subject = subject, predicate = property, object = nodeSubject, graph = graphName }
                 in
@@ -338,6 +343,7 @@ buildRdfList items graphName state =
                 ( restTerm, restQuads, state3 ) =
                     buildRdfList rest graphName state2
 
+                restQuad : Quad
                 restQuad =
                     { subject = node, predicate = rdfRest, object = restTerm, graph = graphName }
             in
@@ -354,6 +360,7 @@ valueObjectToTerm dict =
 
                 StringValue s ->
                     let
+                        language : Maybe String
                         language =
                             Dict.get "@language" dict
                                 |> Maybe.andThen
@@ -366,6 +373,7 @@ valueObjectToTerm dict =
                                                 Nothing
                                     )
 
+                        datatype : String
                         datatype =
                             Dict.get "@type" dict
                                 |> Maybe.andThen
@@ -406,6 +414,7 @@ valueObjectToTerm dict =
 
                 NumberValue n ->
                     let
+                        defaultType : String
                         defaultType =
                             if toFloat (round n) == n then
                                 "http://www.w3.org/2001/XMLSchema#integer"
@@ -413,11 +422,13 @@ valueObjectToTerm dict =
                             else
                                 "http://www.w3.org/2001/XMLSchema#double"
 
+                        datatype : String
                         datatype =
                             Dict.get "@type" dict
                                 |> Maybe.andThen (\v -> Decode.decodeValue Decode.string v |> Result.toMaybe)
                                 |> Maybe.withDefault defaultType
 
+                        valueStr : String
                         valueStr =
                             if datatype == "http://www.w3.org/2001/XMLSchema#integer" then
                                 String.fromInt (round n)
@@ -492,6 +503,7 @@ getSubjectFromQuads quads =
 formatDouble : Float -> String
 formatDouble n =
     let
+        str : String
         str =
             String.fromFloat n
     in

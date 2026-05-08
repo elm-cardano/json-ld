@@ -11,6 +11,7 @@ parse input =
         |> List.filterMap
             (\( lineNum, line ) ->
                 let
+                    trimmed : String
                     trimmed =
                         String.trim line
                 in
@@ -52,6 +53,7 @@ parseLine line =
                                 |> Result.andThen
                                     (\( object, pos3 ) ->
                                         let
+                                            pos4 : Int
                                             pos4 =
                                                 skipSpaces line pos3
                                         in
@@ -71,6 +73,7 @@ parseGraphAndDot line pos subject predicate object =
             |> Result.andThen
                 (\( graph, pos2 ) ->
                     let
+                        pos3 : Int
                         pos3 =
                             skipSpaces line pos2
                     in
@@ -85,6 +88,7 @@ parseGraphAndDot line pos subject predicate object =
 parseSubject : String -> Int -> Result String ( Term, Int )
 parseSubject line pos =
     let
+        c : Char
         c =
             charAt line pos
     in
@@ -110,6 +114,7 @@ parsePredicate line pos =
 parseObject : String -> Int -> Result String ( Term, Int )
 parseObject line pos =
     let
+        c : Char
         c =
             charAt line pos
     in
@@ -129,6 +134,7 @@ parseObject line pos =
 parseGraphLabel : String -> Int -> Result String ( Term, Int )
 parseGraphLabel line pos =
     let
+        c : Char
         c =
             charAt line pos
     in
@@ -155,6 +161,7 @@ parseIriRefHelper line pos acc =
 
     else
         let
+            c : Char
             c =
                 charAt line pos
         in
@@ -175,6 +182,7 @@ parseIriRefHelper line pos acc =
 parseBlankNodeLabel : String -> Int -> Result String ( String, Int )
 parseBlankNodeLabel line startPos =
     let
+        endPos : Int
         endPos =
             findEndOfBlankNodeLabel line startPos
     in
@@ -192,6 +200,7 @@ findEndOfBlankNodeLabel line pos =
 
     else
         let
+            c : Char
             c =
                 charAt line pos
         in
@@ -242,6 +251,7 @@ parseLiteralString line pos acc =
 
     else
         let
+            c : Char
             c =
                 charAt line pos
         in
@@ -266,6 +276,7 @@ parseStringEscape line pos =
 
     else
         let
+            c : Char
             c =
                 charAt line pos
         in
@@ -310,6 +321,7 @@ parseUnicodeEscape line pos =
 
     else
         let
+            c : Char
             c =
                 charAt line pos
         in
@@ -329,6 +341,7 @@ parseUnicodeEscape line pos =
 parseHexChars : String -> Int -> Int -> Result String ( Int, Int )
 parseHexChars line pos count =
     let
+        hexStr : String
         hexStr =
             String.slice pos (pos + count) line
     in
@@ -363,6 +376,7 @@ hexStringToInt str =
 hexCharValue : Char -> Maybe Int
 hexCharValue c =
     let
+        code : Int
         code =
             Char.toCode c
     in
@@ -379,6 +393,7 @@ hexCharValue c =
 parseLangTag : String -> Int -> Result String ( String, Int )
 parseLangTag line startPos =
     let
+        endPos : Int
         endPos =
             findEndOfLangTag line startPos
     in
@@ -396,6 +411,7 @@ findEndOfLangTag line pos =
 
     else
         let
+            c : Char
             c =
                 charAt line pos
         in

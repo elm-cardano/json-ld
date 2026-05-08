@@ -27,27 +27,29 @@ type alias State =
 canonicalize : (String -> String) -> Dataset -> CanonicalizationResult
 canonicalize hashAlgorithm dataset =
     let
+        state : State
         state =
             initialize hashAlgorithm dataset
 
-        -- Step 3: compute first-degree hashes
+        stateWithHashes : State
         stateWithHashes =
             computeFirstDegreeHashes state
 
-        -- Step 4: assign unique first-degree hashes
+        stateAfterUnique : State
         stateAfterUnique =
             assignUniqueHashes stateWithHashes
 
-        -- Step 5: handle non-unique hashes via N-degree
+        stateAfterNDegree : State
         stateAfterNDegree =
             assignNDegreeHashes stateAfterUnique
 
-        -- Step 6: replace blank nodes and sort
+        finalDataset : Dataset
         finalDataset =
             dataset
                 |> List.map (replaceBlankNodesInQuad stateAfterNDegree.canonicalIssuer)
                 |> List.sortBy Serialize.serializeQuad
 
+        issuerMap : Dict String String
         issuerMap =
             buildIssuerMap stateAfterNDegree.canonicalIssuer
     in
@@ -61,6 +63,7 @@ canonicalize hashAlgorithm dataset =
 initialize : (String -> String) -> Dataset -> State
 initialize hashAlgorithm dataset =
     let
+        blankNodeToQuads : Dict String (List Quad)
         blankNodeToQuads =
             List.foldl indexQuad Dict.empty dataset
     in
@@ -114,13 +117,16 @@ indexGraphQuad quad acc =
 computeFirstDegreeHashes : State -> State
 computeFirstDegreeHashes state =
     let
+        blankNodeIds : List String
         blankNodeIds =
             Dict.keys state.blankNodeToQuads
 
+        hashToBlankNodes : Dict String (List String)
         hashToBlankNodes =
             List.foldl
                 (\bnId acc ->
                     let
+                        hash : String
                         hash =
                             hashFirstDegreeQuads state bnId
                     in
@@ -139,10 +145,12 @@ computeFirstDegreeHashes state =
 hashFirstDegreeQuads : State -> String -> String
 hashFirstDegreeQuads state refBlankNodeId =
     let
+        quads : List Quad
         quads =
             Dict.get refBlankNodeId state.blankNodeToQuads
                 |> Maybe.withDefault []
 
+        nquads : String
         nquads =
             quads
                 |> List.map (substituteFirstDegree refBlankNodeId)
@@ -183,6 +191,7 @@ substituteTermFirstDegree refId term =
 assignUniqueHashes : State -> State
 assignUniqueHashes state =
     let
+        sortedHashes : List ( String, List String )
         sortedHashes =
             Dict.toList state.hashToBlankNodes
                 |> List.sortBy Tuple.first
@@ -218,6 +227,7 @@ assignUniqueHashes state =
 assignNDegreeHashes : State -> State
 assignNDegreeHashes state =
     let
+        sortedHashes : List ( String, List String )
         sortedHashes =
             Dict.toList state.hashToBlankNodes
                 |> List.sortBy Tuple.first
@@ -225,6 +235,7 @@ assignNDegreeHashes state =
     List.foldl
         (\( _, bnIds ) accState ->
             let
+                hashPathResults : List NDegreeResult
                 hashPathResults =
                     bnIds
                         |> List.filterMap
@@ -234,12 +245,14 @@ assignNDegreeHashes state =
 
                                 else
                                     let
+                                        tempIssuer : IdentifierIssuer
                                         tempIssuer =
                                             Issuer.new "b"
 
                                         ( _, tempIssuer2 ) =
                                             Issuer.getId bnId tempIssuer
 
+                                        result : NDegreeResult
                                         result =
                                             hashNDegreeQuads accState bnId tempIssuer2
                                     in
@@ -247,6 +260,7 @@ assignNDegreeHashes state =
                             )
                         |> List.sortBy .hash
 
+                newIssuer : IdentifierIssuer
                 newIssuer =
                     List.foldl
                         (\result issuer ->
@@ -279,9 +293,11 @@ type alias NDegreeResult =
 hashNDegreeQuads : State -> String -> IdentifierIssuer -> NDegreeResult
 hashNDegreeQuads state blankNodeId issuer =
     let
+        relatedHashMap : Dict String (List String)
         relatedHashMap =
             buildRelatedHashMap state blankNodeId issuer
 
+        sortedHashes : List ( String, List String )
         sortedHashes =
             Dict.toList relatedHashMap
                 |> List.sortBy Tuple.first
@@ -290,6 +306,7 @@ hashNDegreeQuads state blankNodeId issuer =
             List.foldl
                 (\( relatedHash, blankNodeList ) ( accData, accIssuer ) ->
                     let
+                        permResults : PermResult
                         permResults =
                             tryPermutations state blankNodeList accIssuer
                     in
@@ -312,12 +329,14 @@ type alias PermResult =
 tryPermutations : State -> List String -> IdentifierIssuer -> PermResult
 tryPermutations state blankNodeList issuer =
     let
+        perms : List (List String)
         perms =
             permutations blankNodeList
     in
     List.foldl
         (\perm best ->
             let
+                result : PermResult
                 result =
                     tryPermutation state perm issuer
             in
@@ -345,6 +364,7 @@ tryPermutation state perm issuer =
                             ( canonId, issuerAfterRelated ) =
                                 Issuer.getId relatedBn accIssuer
 
+                            newPath : String
                             newPath =
                                 accPath ++ canonId
                         in
@@ -353,6 +373,7 @@ tryPermutation state perm issuer =
 
                         else
                             let
+                                recursiveResult : NDegreeResult
                                 recursiveResult =
                                     hashNDegreeQuads state relatedBn issuerAfterRelated
                             in
@@ -370,6 +391,7 @@ tryPermutation state perm issuer =
 buildRelatedHashMap : State -> String -> IdentifierIssuer -> Dict String (List String)
 buildRelatedHashMap state blankNodeId issuer =
     let
+        quads : List Quad
         quads =
             Dict.get blankNodeId state.blankNodeToQuads
                 |> Maybe.withDefault []
@@ -399,6 +421,7 @@ addRelatedIfBlank state refId issuer term position sourceQuad acc =
         BlankNode label ->
             if label /= refId then
                 let
+                    hash : String
                     hash =
                         hashRelatedBlankNode state label sourceQuad issuer position
                 in
@@ -421,6 +444,7 @@ addRelatedGraphIfBlank state refId issuer quad acc =
         Just (BlankNode label) ->
             if label /= refId then
                 let
+                    hash : String
                     hash =
                         hashRelatedBlankNode state label quad issuer "g"
                 in
@@ -440,6 +464,7 @@ addRelatedGraphIfBlank state refId issuer quad acc =
 hashRelatedBlankNode : State -> String -> Quad -> IdentifierIssuer -> String -> String
 hashRelatedBlankNode state relatedId quad issuer position =
     let
+        identifierPart : String
         identifierPart =
             case Issuer.getExistingId relatedId issuer of
                 Just canonId ->
@@ -448,6 +473,7 @@ hashRelatedBlankNode state relatedId quad issuer position =
                 Nothing ->
                     hashFirstDegreeQuads state relatedId
 
+        input : String
         input =
             position
                 ++ (if position /= "g" then

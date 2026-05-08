@@ -53,9 +53,11 @@ canonicalize dataset =
 canonicalizeWith : Options -> Dataset -> String
 canonicalizeWith options dataset =
     let
+        hashFn : String -> String
         hashFn =
             resolveHashAlgorithm options.hashAlgorithm
 
+        result : Algorithm.CanonicalizationResult
         result =
             Algorithm.canonicalize hashFn dataset
     in
@@ -67,6 +69,7 @@ canonicalizeWith options dataset =
 canonicalizeToMap : Dataset -> Dict String String
 canonicalizeToMap dataset =
     let
+        result : Algorithm.CanonicalizationResult
         result =
             Algorithm.canonicalize sha256Hash dataset
     in

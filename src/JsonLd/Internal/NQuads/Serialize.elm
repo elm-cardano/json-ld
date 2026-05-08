@@ -13,15 +13,19 @@ serialize dataset =
 serializeQuad : Quad -> String
 serializeQuad quad =
     let
+        s : String
         s =
             serializeTerm quad.subject
 
+        p : String
         p =
             "<" ++ quad.predicate ++ ">"
 
+        o : String
         o =
             serializeTerm quad.object
 
+        g : String
         g =
             case quad.graph of
                 Nothing ->
@@ -49,6 +53,7 @@ serializeTerm term =
 serializeLiteral : Literal -> String
 serializeLiteral lit =
     let
+        escaped : String
         escaped =
             "\"" ++ escapeString lit.value ++ "\""
     in
@@ -98,6 +103,7 @@ escapeChar c =
 
         _ ->
             let
+                code : Int
                 code =
                     Char.toCode c
             in
@@ -114,6 +120,7 @@ escapeChar c =
 hexPad : Int -> Int -> String
 hexPad width n =
     let
+        hex : String
         hex =
             toHexString n
     in

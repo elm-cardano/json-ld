@@ -44,6 +44,7 @@ expandStringValue activeContext activeProperty str =
                 Just termDef ->
                     if termDef.typeMapping == Just "@id" then
                         let
+                            expandedId : String
                             expandedId =
                                 Context.expandIri activeContext str { vocab = False, documentRelative = True }
                         in
@@ -51,6 +52,7 @@ expandStringValue activeContext activeProperty str =
 
                     else if termDef.typeMapping == Just "@vocab" then
                         let
+                            expandedId : String
                             expandedId =
                                 Context.expandIri activeContext str { vocab = True, documentRelative = True }
                         in
@@ -66,9 +68,11 @@ expandStringValue activeContext activeProperty str =
 buildValueObject : ActiveContext -> TermDefinition -> String -> Value
 buildValueObject activeContext termDef str =
     let
+        base : List ( String, Value )
         base =
             [ ( "@value", Encode.string str ) ]
 
+        withType : List ( String, Value )
         withType =
             case termDef.typeMapping of
                 Just t ->
@@ -81,6 +85,7 @@ buildValueObject activeContext termDef str =
                 Nothing ->
                     base
 
+        withLang : List ( String, Value )
         withLang =
             case termDef.languageMapping of
                 Just (Just lang) ->
@@ -169,6 +174,7 @@ expandArray activeContext activeProperty items =
 expandObject : ActiveContext -> Maybe String -> Dict String Value -> Result String Value
 expandObject activeContext activeProperty dict =
     let
+        ctxResult : Result String ActiveContext
         ctxResult =
             case Dict.get "@context" dict of
                 Just ctxVal ->
@@ -194,6 +200,7 @@ isValueObject dict ctx =
         |> List.any
             (\( key, _ ) ->
                 let
+                    expandedKey : String
                     expandedKey =
                         Context.expandIri ctx key { vocab = True, documentRelative = False }
                 in
@@ -204,12 +211,14 @@ isValueObject dict ctx =
 expandValueObject : ActiveContext -> Dict String Value -> Result String Value
 expandValueObject activeContext dict =
     let
+        expandedPairs : List ( String, Value )
         expandedPairs =
             dict
                 |> Dict.toList
                 |> List.filterMap
                     (\( key, value ) ->
                         let
+                            expandedKey : String
                             expandedKey =
                                 Context.expandIri activeContext key { vocab = True, documentRelative = False }
                         in
@@ -232,6 +241,7 @@ expandValueObject activeContext dict =
                             Just ( expandedKey, value )
                     )
 
+        resultDict : Dict String Value
         resultDict =
             Dict.fromList expandedPairs
     in
@@ -251,6 +261,7 @@ expandValueObject activeContext dict =
 expandNodeObject : ActiveContext -> Maybe String -> Dict String Value -> Result String Value
 expandNodeObject activeContext activeProperty dict =
     let
+        sortedKeys : List String
         sortedKeys =
             Dict.keys dict |> List.sort
     in
@@ -261,6 +272,7 @@ expandNodeObject activeContext activeProperty dict =
                     |> Result.andThen
                         (\acc ->
                             let
+                                expandedKey : String
                                 expandedKey =
                                     Context.expandIri activeContext key { vocab = True, documentRelative = False }
                             in
@@ -269,6 +281,7 @@ expandNodeObject activeContext activeProperty dict =
 
                             else
                                 let
+                                    value : Value
                                     value =
                                         Dict.get key dict |> Maybe.withDefault Encode.null
                                 in
@@ -276,6 +289,7 @@ expandNodeObject activeContext activeProperty dict =
                                     case Decode.decodeValue Decode.string value of
                                         Ok idStr ->
                                             let
+                                                expandedId : String
                                                 expandedId =
                                                     Context.expandIri activeContext idStr { vocab = False, documentRelative = True }
                                             in
@@ -293,6 +307,7 @@ expandNodeObject activeContext activeProperty dict =
                                         |> Result.map
                                             (\expanded ->
                                                 let
+                                                    asArray : Value
                                                     asArray =
                                                         ensureArray expanded
                                                 in
@@ -336,6 +351,7 @@ expandNodeObject activeContext activeProperty dict =
 
                                                     _ ->
                                                         let
+                                                            containerMapping : List String
                                                             containerMapping =
                                                                 Context.getTermDefinition key activeContext
                                                                     |> Maybe.map .containerMapping
@@ -348,6 +364,7 @@ expandNodeObject activeContext activeProperty dict =
 
                                                         else
                                                             let
+                                                                existing : List Value
                                                                 existing =
                                                                     Dict.get expandedKey acc
                                                                         |> Maybe.map valueToList
@@ -432,9 +449,11 @@ expandReverseProperty activeContext value =
                                         |> Result.map
                                             (\expanded ->
                                                 let
+                                                    expandedKey : String
                                                     expandedKey =
                                                         Context.expandIri activeContext key { vocab = True, documentRelative = False }
 
+                                                    expandedItems : List Value
                                                     expandedItems =
                                                         case classifyValue expanded of
                                                             ArrayValue items ->
@@ -446,6 +465,7 @@ expandReverseProperty activeContext value =
                                                             _ ->
                                                                 [ expanded ]
 
+                                                    existing : List Value
                                                     existing =
                                                         Dict.get expandedKey acc
                                                             |> Maybe.map valueToList

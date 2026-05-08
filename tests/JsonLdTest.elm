@@ -22,6 +22,7 @@ expansionTests =
         [ test "expand simple object with inline context" <|
             \_ ->
                 let
+                    input : Encode.Value
                     input =
                         Encode.object
                             [ ( "@context"
@@ -37,6 +38,7 @@ expansionTests =
         , test "expand with @id" <|
             \_ ->
                 let
+                    input : Encode.Value
                     input =
                         Encode.object
                             [ ( "@id", Encode.string "http://example.org/thing" )
@@ -49,6 +51,7 @@ expansionTests =
         , test "expand with @vocab" <|
             \_ ->
                 let
+                    input : Encode.Value
                     input =
                         Encode.object
                             [ ( "@context"
@@ -64,6 +67,7 @@ expansionTests =
         , test "rejects remote context URLs" <|
             \_ ->
                 let
+                    input : Encode.Value
                     input =
                         Encode.object
                             [ ( "@context", Encode.string "http://schema.org/" )
@@ -75,6 +79,7 @@ expansionTests =
         , test "expand with @base" <|
             \_ ->
                 let
+                    input : Encode.Value
                     input =
                         Encode.object
                             [ ( "@context"
@@ -90,6 +95,7 @@ expansionTests =
         , test "expand with @language in context" <|
             \_ ->
                 let
+                    input : Encode.Value
                     input =
                         Encode.object
                             [ ( "@context"
@@ -107,6 +113,7 @@ expansionTests =
         , test "expand with compact IRI" <|
             \_ ->
                 let
+                    input : Encode.Value
                     input =
                         Encode.object
                             [ ( "@context"
@@ -125,6 +132,7 @@ expansionTests =
         , test "expand with @set unwraps contents" <|
             \_ ->
                 let
+                    input : Encode.Value
                     input =
                         Encode.object
                             [ ( "@id", Encode.string "http://example.org/s" )
@@ -146,6 +154,7 @@ expansionTests =
         , test "null context resets active context" <|
             \_ ->
                 let
+                    input : Encode.Value
                     input =
                         Encode.object
                             [ ( "@context", Encode.null )
@@ -158,6 +167,7 @@ expansionTests =
         , test "context array processes sequentially" <|
             \_ ->
                 let
+                    input : Encode.Value
                     input =
                         Encode.object
                             [ ( "@context"
@@ -181,6 +191,7 @@ toRdfTests =
         [ test "simple object to RDF" <|
             \_ ->
                 let
+                    input : Encode.Value
                     input =
                         Encode.object
                             [ ( "@id", Encode.string "http://example.org/s" )
@@ -205,6 +216,7 @@ toRdfTests =
         , test "object with @type" <|
             \_ ->
                 let
+                    input : Encode.Value
                     input =
                         Encode.object
                             [ ( "@id", Encode.string "http://example.org/s" )
@@ -224,6 +236,7 @@ toRdfTests =
         , test "boolean value to RDF" <|
             \_ ->
                 let
+                    input : Encode.Value
                     input =
                         Encode.object
                             [ ( "@id", Encode.string "http://example.org/s" )
@@ -246,6 +259,7 @@ toRdfTests =
         , test "integer value to RDF" <|
             \_ ->
                 let
+                    input : Encode.Value
                     input =
                         Encode.object
                             [ ( "@id", Encode.string "http://example.org/s" )
@@ -268,6 +282,7 @@ toRdfTests =
         , test "language-tagged value to RDF" <|
             \_ ->
                 let
+                    input : Encode.Value
                     input =
                         Encode.object
                             [ ( "@id", Encode.string "http://example.org/s" )
@@ -294,6 +309,7 @@ toRdfTests =
         , test "blank node generation" <|
             \_ ->
                 let
+                    input : Encode.Value
                     input =
                         Encode.object
                             [ ( "http://example.org/p"
@@ -329,6 +345,7 @@ endToEndTests =
         [ test "JSON-LD to canonical N-Quads" <|
             \_ ->
                 let
+                    input : Encode.Value
                     input =
                         Encode.object
                             [ ( "@id", Encode.string "http://example.org/s" )
@@ -350,6 +367,7 @@ endToEndTests =
         , test "JSON-LD with context to canonical N-Quads" <|
             \_ ->
                 let
+                    input : Encode.Value
                     input =
                         Encode.object
                             [ ( "@context"

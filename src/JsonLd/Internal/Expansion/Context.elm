@@ -75,6 +75,7 @@ processContext activeContext contextValue =
 processContextObject : ActiveContext -> Dict String Value -> Result String ActiveContext
 processContextObject activeContext contextDict =
     let
+        ctxWithVocab : ActiveContext
         ctxWithVocab =
             case Dict.get "@vocab" contextDict of
                 Just vocabVal ->
@@ -93,6 +94,7 @@ processContextObject activeContext contextDict =
                 Nothing ->
                     activeContext
 
+        ctxWithBase : ActiveContext
         ctxWithBase =
             case Dict.get "@base" contextDict of
                 Just baseVal ->
@@ -111,6 +113,7 @@ processContextObject activeContext contextDict =
                 Nothing ->
                     ctxWithVocab
 
+        ctxWithLang : ActiveContext
         ctxWithLang =
             case Dict.get "@language" contextDict of
                 Just langVal ->
@@ -129,6 +132,7 @@ processContextObject activeContext contextDict =
                 Nothing ->
                     ctxWithBase
 
+        termEntries : List ( String, Value )
         termEntries =
             contextDict
                 |> Dict.toList
@@ -159,9 +163,11 @@ createTermDefinition activeContext term definition =
             case Decode.decodeValue Decode.string definition of
                 Ok iriStr ->
                     let
+                        expandedIri : String
                         expandedIri =
                             expandIri activeContext iriStr { vocab = True, documentRelative = False }
 
+                        termDef : TermDefinition
                         termDef =
                             { iriMapping = expandedIri
                             , reverse = False
@@ -186,6 +192,7 @@ createTermDefinition activeContext term definition =
 createTermDefinitionFromObject : ActiveContext -> String -> Dict String Value -> Result String ActiveContext
 createTermDefinitionFromObject activeContext term defDict =
     let
+        reverse : Bool
         reverse =
             Dict.get "@reverse" defDict
                 |> Maybe.andThen
@@ -199,6 +206,7 @@ createTermDefinitionFromObject activeContext term defDict =
                     )
                 |> Maybe.withDefault False
 
+        iriMapping : String
         iriMapping =
             if reverse then
                 Dict.get "@reverse" defDict
@@ -226,6 +234,7 @@ createTermDefinitionFromObject activeContext term defDict =
                         )
                     |> Maybe.withDefault (expandIri activeContext term { vocab = True, documentRelative = False })
 
+        typeMapping : Maybe String
         typeMapping =
             Dict.get "@type" defDict
                 |> Maybe.andThen
@@ -238,6 +247,7 @@ createTermDefinitionFromObject activeContext term defDict =
                                 Nothing
                     )
 
+        languageMapping : Maybe (Maybe String)
         languageMapping =
             Dict.get "@language" defDict
                 |> Maybe.andThen
@@ -256,6 +266,7 @@ createTermDefinitionFromObject activeContext term defDict =
                     )
                 |> Maybe.withDefault Nothing
 
+        containerMapping : List String
         containerMapping =
             Dict.get "@container" defDict
                 |> Maybe.andThen
@@ -274,6 +285,7 @@ createTermDefinitionFromObject activeContext term defDict =
                     )
                 |> Maybe.withDefault []
 
+        termDef : TermDefinition
         termDef =
             { iriMapping = iriMapping
             , reverse = reverse
@@ -359,6 +371,7 @@ resolveIri base relative =
 
     else if String.startsWith "//" relative then
         let
+            scheme : String
             scheme =
                 String.left (String.indexes ":" base |> List.head |> Maybe.withDefault 0) base
         in
@@ -366,6 +379,7 @@ resolveIri base relative =
 
     else if String.startsWith "/" relative then
         let
+            authority : String
             authority =
                 getAuthority base
         in
@@ -376,6 +390,7 @@ resolveIri base relative =
 
     else
         let
+            baseUpToLastSlash : String
             baseUpToLastSlash =
                 case String.indexes "/" base |> List.reverse |> List.head of
                     Just idx ->
@@ -392,6 +407,7 @@ getAuthority uri =
     case String.indexes "://" uri of
         idx :: _ ->
             let
+                afterScheme : String
                 afterScheme =
                     String.dropLeft (idx + 3) uri
             in

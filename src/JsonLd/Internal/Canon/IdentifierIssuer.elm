@@ -37,6 +37,7 @@ getId existingId (IdentifierIssuer state) =
 
         Nothing ->
             let
+                newId : String
                 newId =
                     "_:" ++ state.prefix ++ String.fromInt state.counter
             in
