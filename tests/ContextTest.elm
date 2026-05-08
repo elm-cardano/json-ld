@@ -3,7 +3,7 @@ module ContextTest exposing (suite)
 import Dict
 import Expect
 import Json.Encode as Encode
-import JsonLd.Internal.Expansion.Context as Context exposing (ActiveContext, TermDefinition)
+import JsonLd.Internal.Expansion.Context as Context exposing (ActiveContext)
 import Test exposing (Test, describe, test)
 
 

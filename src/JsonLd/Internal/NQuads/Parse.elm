@@ -252,14 +252,15 @@ parseLiteral line pos =
 
                     else
                         Ok content
-
-                pos2 : Int
-                pos2 =
-                    endPos + 1
             in
             valueResult
                 |> Result.andThen
                     (\value ->
+                        let
+                            pos2 : Int
+                            pos2 =
+                                endPos + 1
+                        in
                         if at2 line pos2 == "^^" then
                             parseIriRef line (pos2 + 2)
                                 |> Result.map
@@ -469,10 +470,6 @@ takeHex count chars =
         hexChars : List Char
         hexChars =
             List.take count chars
-
-        rest : List Char
-        rest =
-            List.drop count chars
     in
     if List.length hexChars /= count then
         Err "Not enough hex digits"
@@ -485,6 +482,11 @@ takeHex count chars =
         in
         case hexStringToInt hexStr of
             Just n ->
+                let
+                    rest : List Char
+                    rest =
+                        List.drop count chars
+                in
                 Ok ( n, rest )
 
             Nothing ->

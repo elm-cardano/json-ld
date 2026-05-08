@@ -1,6 +1,6 @@
 module CanonicalizeTest exposing (suite)
 
-import Dict exposing (Dict)
+import Dict
 import Expect
 import JsonLd.Canonicalize as Canonicalize
 import JsonLd.NQuads as NQuads
@@ -215,9 +215,11 @@ w3cTests =
 
                     Ok output ->
                         let
+                            lines : List String
                             lines =
                                 String.lines output |> List.filter (not << String.isEmpty)
 
+                            allCanonical : Bool
                             allCanonical =
                                 List.all (\l -> String.startsWith "_:c14n" l) lines
                         in

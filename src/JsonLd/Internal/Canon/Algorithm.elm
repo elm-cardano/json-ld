@@ -69,6 +69,7 @@ canonicalize hashAlgorithm dataset =
                         |> List.map
                             (\q ->
                                 let
+                                    replaced : Quad
                                     replaced =
                                         replaceBlankNodesInQuad stateAfterNDegree.canonicalIssuer q
                                 in
@@ -460,14 +461,6 @@ iteratePermutations state originalIssuer currentPerm best =
 
                 Just next ->
                     iteratePermutations state originalIssuer next newBest
-
-
-type alias PermStep =
-    { path : String
-    , issuer : IdentifierIssuer
-    , remainingCalls : Int
-    , skip : Bool
-    }
 
 
 tryPermutation : State -> List String -> IdentifierIssuer -> Int -> String -> Result String PermResult
