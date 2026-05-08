@@ -1,14 +1,6 @@
 module JsonLd.Rdf exposing
-    ( Term(..)
-    , Literal
-    , Quad
-    , Dataset
-    , xsdString
-    , rdfLangString
-    , rdfType
-    , rdfFirst
-    , rdfRest
-    , rdfNil
+    ( Term(..), Literal, Quad, Dataset
+    , xsdString, rdfLangString, rdfType, rdfFirst, rdfRest, rdfNil
     )
 
 {-| Core RDF data model types.

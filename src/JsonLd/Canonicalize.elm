@@ -1,10 +1,6 @@
 module JsonLd.Canonicalize exposing
-    ( canonicalize
-    , canonicalizeWith
-    , canonicalizeToMap
-    , Options
-    , HashAlgorithm(..)
-    , defaultOptions
+    ( canonicalize, canonicalizeWith, canonicalizeToMap
+    , Options, HashAlgorithm(..), defaultOptions
     )
 
 {-| RDFC-1.0 (RDF Dataset Canonicalization).

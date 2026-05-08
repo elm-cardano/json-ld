@@ -2,9 +2,9 @@ module JsonLd.Internal.Expansion.Context exposing
     ( ActiveContext
     , TermDefinition
     , emptyContext
-    , processContext
     , expandIri
     , getTermDefinition
+    , processContext
     )
 
 import Dict exposing (Dict)
@@ -438,5 +438,3 @@ isKeyword value =
 isPrefixCandidate : String -> Bool
 isPrefixCandidate term =
     not (String.contains ":" term || String.contains "/" term || String.contains "?" term)
-
-

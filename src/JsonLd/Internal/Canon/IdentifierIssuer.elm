@@ -1,10 +1,10 @@
 module JsonLd.Internal.Canon.IdentifierIssuer exposing
     ( IdentifierIssuer
-    , new
+    , getExistingId
     , getId
     , hasId
-    , getExistingId
     , issuedOrder
+    , new
     )
 
 import Dict exposing (Dict)
