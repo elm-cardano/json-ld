@@ -8,6 +8,8 @@ module Bench exposing
     , classify_number
     , classify_object
     , classify_string
+    , expand_20
+    , expand_100
     , expandIri_compact
     , expandIri_keyword
     , expandIri_term
@@ -16,6 +18,9 @@ module Bench exposing
     , issuer_100
     , parse_10
     , parse_100
+    , parse_long_literal
+    , toRdf_20
+    , toRdf_100
     , v1_classify_array
     , v1_classify_bool
     , v1_classify_null
@@ -30,6 +35,7 @@ module Bench exposing
     , v1_issuer_100
     , v1_parse_10
     , v1_parse_100
+    , v1_parse_long_literal
     )
 
 {-| Benchmark functions for json-ld hot paths.
@@ -64,6 +70,8 @@ import Json.Encode as Encode
 import JsonLd.Canonicalize as Canonicalize
 import JsonLd.Internal.Canon.IdentifierIssuer as Issuer
 import JsonLd.Internal.Expansion.Context as Context
+import JsonLd.Internal.Expansion.Expand as Expand
+import JsonLd.Internal.Expansion.ToRdf as ToRdf
 import JsonLd.Internal.JsonValue as JsonValue
 import JsonLd.Internal.NQuads.Parse as Parse
 import JsonLd.Rdf exposing (Term(..), xsdString)
@@ -140,6 +148,13 @@ nquads100 =
         |> String.concat
 
 
+nquadsLongLiteral : String
+nquadsLongLiteral =
+    "<http://example.org/s> <http://example.org/p> \""
+        ++ String.repeat 1000 "a"
+        ++ "\" .\n"
+
+
 expandIriContext : Context.ActiveContext
 expandIriContext =
     { termDefinitions =
@@ -202,6 +217,64 @@ v1ExpandIriContext =
     }
 
 
+expandInput20 : Encode.Value
+expandInput20 =
+    Encode.object
+        (( "@id", Encode.string "http://example.org/thing" )
+            :: List.map
+                (\i ->
+                    ( "p" ++ String.fromInt i
+                    , Encode.string ("v" ++ String.fromInt i)
+                    )
+                )
+                (List.range 0 19)
+        )
+
+
+expandInput100 : Encode.Value
+expandInput100 =
+    Encode.object
+        (( "@id", Encode.string "http://example.org/thing" )
+            :: List.map
+                (\i ->
+                    ( "p" ++ String.fromInt i
+                    , Encode.string ("v" ++ String.fromInt i)
+                    )
+                )
+                (List.range 0 99)
+        )
+
+
+expandedForToRdf20 : Encode.Value
+expandedForToRdf20 =
+    Encode.object
+        (( "@id", Encode.string "http://example.org/thing" )
+            :: List.map
+                (\i ->
+                    ( "http://schema.org/p" ++ String.fromInt i
+                    , Encode.list identity
+                        [ Encode.object [ ( "@value", Encode.string ("v" ++ String.fromInt i) ) ] ]
+                    )
+                )
+                (List.range 0 19)
+        )
+
+
+expandedForToRdf100 : Encode.Value
+expandedForToRdf100 =
+    Encode.object
+        (( "@id", Encode.string "http://example.org/thing" )
+            :: List.map
+                (\i ->
+                    ( "http://schema.org/p" ++ String.fromInt i
+                    , Encode.list identity
+                        [ Encode.object [ ( "@value", Encode.string ("v" ++ String.fromInt i) ) ] ]
+                    )
+                )
+                (List.range 0 99)
+        )
+
+
 blankNodeIds : List String
 blankNodeIds =
     List.range 0 99 |> List.map (\i -> "b" ++ String.fromInt i)
@@ -243,10 +316,14 @@ canonDatasetCycle : JsonLd.Rdf.Dataset
 canonDatasetCycle =
     [ { subject = BlankNode "a", predicate = "http://example.org/next", object = BlankNode "b", graph = Nothing }
     , { subject = BlankNode "b", predicate = "http://example.org/next", object = BlankNode "c", graph = Nothing }
-    , { subject = BlankNode "c", predicate = "http://example.org/next", object = BlankNode "a", graph = Nothing }
-    , { subject = BlankNode "a", predicate = "http://example.org/prev", object = BlankNode "c", graph = Nothing }
+    , { subject = BlankNode "c", predicate = "http://example.org/next", object = BlankNode "d", graph = Nothing }
+    , { subject = BlankNode "d", predicate = "http://example.org/next", object = BlankNode "e", graph = Nothing }
+    , { subject = BlankNode "e", predicate = "http://example.org/next", object = BlankNode "a", graph = Nothing }
+    , { subject = BlankNode "a", predicate = "http://example.org/prev", object = BlankNode "e", graph = Nothing }
     , { subject = BlankNode "b", predicate = "http://example.org/prev", object = BlankNode "a", graph = Nothing }
     , { subject = BlankNode "c", predicate = "http://example.org/prev", object = BlankNode "b", graph = Nothing }
+    , { subject = BlankNode "d", predicate = "http://example.org/prev", object = BlankNode "c", graph = Nothing }
+    , { subject = BlankNode "e", predicate = "http://example.org/prev", object = BlankNode "d", graph = Nothing }
     ]
 
 
@@ -332,6 +409,11 @@ parse_100 () =
     Parse.parse nquads100
 
 
+parse_long_literal : () -> Result String JsonLd.Rdf.Dataset
+parse_long_literal () =
+    Parse.parse nquadsLongLiteral
+
+
 
 -- NQUADS PARSING (V1 baseline)
 
@@ -344,6 +426,11 @@ v1_parse_10 () =
 v1_parse_100 : () -> Result String JsonLd.Rdf.Dataset
 v1_parse_100 () =
     V1Parse.parse nquads100
+
+
+v1_parse_long_literal : () -> Result String JsonLd.Rdf.Dataset
+v1_parse_long_literal () =
+    V1Parse.parse nquadsLongLiteral
 
 
 
@@ -448,6 +535,34 @@ v1IssueN ids issuer =
                     V1Issuer.getId id issuer
             in
             v1IssueN rest newIssuer
+
+
+
+-- EXPANSION (full pipeline, current only)
+
+
+expand_20 : () -> Result String Encode.Value
+expand_20 () =
+    Expand.expand expandIriContext Nothing expandInput20
+
+
+expand_100 : () -> Result String Encode.Value
+expand_100 () =
+    Expand.expand expandIriContext Nothing expandInput100
+
+
+
+-- TO RDF (full pipeline, current only)
+
+
+toRdf_20 : () -> JsonLd.Rdf.Dataset
+toRdf_20 () =
+    ToRdf.toRdf expandedForToRdf20
+
+
+toRdf_100 : () -> JsonLd.Rdf.Dataset
+toRdf_100 () =
+    ToRdf.toRdf expandedForToRdf100
 
 
 

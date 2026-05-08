@@ -161,6 +161,11 @@ nquadsInputs =
             |> List.map (\i -> "<http://example.org/s" ++ String.fromInt i ++ "> <http://example.org/p> \"v" ++ String.fromInt i ++ "\" .\n")
             |> String.concat
       )
+    , ( "long literal"
+      , "<http://example.org/s> <http://example.org/p> \""
+            ++ String.repeat 1000 "a"
+            ++ "\" .\n"
+      )
     ]
 
 

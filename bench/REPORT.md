@@ -24,12 +24,17 @@ Current: implementations in `../src`.
 | classify_object | | | |
 | parse_10 | | | |
 | parse_100 | | | |
+| parse_long_literal | | | |
 | expandIri_keyword | | | |
 | expandIri_term | | | |
 | expandIri_compact | | | |
 | expandIri_vocab | | | |
 | issuer_10 | | | |
 | issuer_100 | | | |
+| expand_20 | | | — |
+| expand_100 | | | — |
+| toRdf_20 | | | — |
+| toRdf_100 | | | — |
 | canonicalize_no_blanks | | | |
 | canonicalize_blanks | | | |
 | canonicalize_cycle | | | |
