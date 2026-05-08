@@ -3,6 +3,17 @@ module JsonLd.Internal.NQuads.Parse exposing (parse)
 import JsonLd.Rdf exposing (Dataset, Quad, Term(..), rdfLangString, xsdString)
 
 
+type alias Line =
+    { raw : String
+    , len : Int
+    }
+
+
+newLine : String -> Line
+newLine str =
+    { raw = str, len = String.length str }
+
+
 parse : String -> Result String Dataset
 parse input =
     input
@@ -30,8 +41,8 @@ parseLines acc lines =
         [] ->
             Ok (List.reverse acc)
 
-        ( lineNum, line ) :: rest ->
-            case parseLine line of
+        ( lineNum, lineStr ) :: rest ->
+            case parseLine lineStr of
                 Ok quad ->
                     parseLines (quad :: acc) rest
 
@@ -40,7 +51,12 @@ parseLines acc lines =
 
 
 parseLine : String -> Result String Quad
-parseLine line =
+parseLine lineStr =
+    let
+        line : Line
+        line =
+            newLine lineStr
+    in
     parseSubject line 0
         |> Result.andThen
             (\( subject, pos1 ) ->
@@ -52,32 +68,22 @@ parseLine line =
                                 |> parseObject line
                                 |> Result.andThen
                                     (\( object, pos3 ) ->
-                                        let
-                                            pos4 : Int
-                                            pos4 =
-                                                skipSpaces line pos3
-                                        in
-                                        parseGraphAndDot line pos4 subject predicate object
+                                        parseGraphAndDot line (skipSpaces line pos3) subject predicate object
                                     )
                         )
             )
 
 
-parseGraphAndDot : String -> Int -> Term -> String -> Term -> Result String Quad
+parseGraphAndDot : Line -> Int -> Term -> String -> Term -> Result String Quad
 parseGraphAndDot line pos subject predicate object =
-    if charAt line pos == '.' then
+    if at line pos == "." then
         Ok { subject = subject, predicate = predicate, object = object, graph = Nothing }
 
     else
         parseGraphLabel line pos
             |> Result.andThen
                 (\( graph, pos2 ) ->
-                    let
-                        pos3 : Int
-                        pos3 =
-                            skipSpaces line pos2
-                    in
-                    if charAt line pos3 == '.' then
+                    if at line (skipSpaces line pos2) == "." then
                         Ok { subject = subject, predicate = predicate, object = object, graph = Just graph }
 
                     else
@@ -85,101 +91,109 @@ parseGraphAndDot line pos subject predicate object =
                 )
 
 
-parseSubject : String -> Int -> Result String ( Term, Int )
+parseSubject : Line -> Int -> Result String ( Term, Int )
 parseSubject line pos =
-    let
-        c : Char
-        c =
-            charAt line pos
-    in
-    if c == '<' then
+    if at line pos == "<" then
         parseIriRef line pos |> Result.map (\( iri, p ) -> ( Iri iri, p ))
 
-    else if String.startsWith "_:" (String.dropLeft pos line) then
+    else if at2 line pos == "_:" then
         parseBlankNodeLabel line (pos + 2) |> Result.map (\( label, p ) -> ( BlankNode label, p ))
 
     else
         Err ("Expected IRI or blank node at position " ++ String.fromInt pos)
 
 
-parsePredicate : String -> Int -> Result String ( String, Int )
+parsePredicate : Line -> Int -> Result String ( String, Int )
 parsePredicate line pos =
-    if charAt line pos == '<' then
+    if at line pos == "<" then
         parseIriRef line pos
 
     else
         Err ("Expected IRI predicate at position " ++ String.fromInt pos)
 
 
-parseObject : String -> Int -> Result String ( Term, Int )
+parseObject : Line -> Int -> Result String ( Term, Int )
 parseObject line pos =
     let
-        c : Char
+        c : String
         c =
-            charAt line pos
+            at line pos
     in
-    if c == '<' then
+    if c == "<" then
         parseIriRef line pos |> Result.map (\( iri, p ) -> ( Iri iri, p ))
 
-    else if String.startsWith "_:" (String.dropLeft pos line) then
+    else if at2 line pos == "_:" then
         parseBlankNodeLabel line (pos + 2) |> Result.map (\( label, p ) -> ( BlankNode label, p ))
 
-    else if c == '"' then
+    else if c == "\"" then
         parseLiteral line pos
 
     else
         Err ("Expected IRI, blank node, or literal at position " ++ String.fromInt pos)
 
 
-parseGraphLabel : String -> Int -> Result String ( Term, Int )
+parseGraphLabel : Line -> Int -> Result String ( Term, Int )
 parseGraphLabel line pos =
-    let
-        c : Char
-        c =
-            charAt line pos
-    in
-    if c == '<' then
+    if at line pos == "<" then
         parseIriRef line pos |> Result.map (\( iri, p ) -> ( Iri iri, p ))
 
-    else if String.startsWith "_:" (String.dropLeft pos line) then
+    else if at2 line pos == "_:" then
         parseBlankNodeLabel line (pos + 2) |> Result.map (\( label, p ) -> ( BlankNode label, p ))
 
     else
         Err ("Expected graph label at position " ++ String.fromInt pos)
 
 
-parseIriRef : String -> Int -> Result String ( String, Int )
+
+-- IRI: find closing '>', bulk slice, post-process escapes only if needed
+
+
+parseIriRef : Line -> Int -> Result String ( String, Int )
 parseIriRef line pos =
-    -- pos points to '<'
-    parseIriRefHelper line (pos + 1) []
+    case findClosingAngle line (pos + 1) of
+        Just endPos ->
+            let
+                content : String
+                content =
+                    String.slice (pos + 1) endPos line.raw
+            in
+            if String.contains "\\" content then
+                processIriEscapes (String.toList content) []
+                    |> Result.map (\s -> ( s, endPos + 1 ))
+
+            else
+                Ok ( content, endPos + 1 )
+
+        Nothing ->
+            Err "Unterminated IRI"
 
 
-parseIriRefHelper : String -> Int -> List Char -> Result String ( String, Int )
-parseIriRefHelper line pos acc =
-    if pos >= String.length line then
-        Err "Unterminated IRI"
+findClosingAngle : Line -> Int -> Maybe Int
+findClosingAngle line pos =
+    if pos >= line.len then
+        Nothing
 
     else
         let
-            c : Char
+            c : String
             c =
-                charAt line pos
+                at line pos
         in
-        if c == '>' then
-            Ok ( String.fromList (List.reverse acc), pos + 1 )
+        if c == ">" then
+            Just pos
 
-        else if c == '\\' then
-            parseUnicodeEscape line (pos + 1)
-                |> Result.andThen
-                    (\( ch, nextPos ) ->
-                        parseIriRefHelper line nextPos (ch :: acc)
-                    )
+        else if c == "\\" then
+            findClosingAngle line (pos + 2)
 
         else
-            parseIriRefHelper line (pos + 1) (c :: acc)
+            findClosingAngle line (pos + 1)
 
 
-parseBlankNodeLabel : String -> Int -> Result String ( String, Int )
+
+-- BLANK NODE: find end of label, bulk slice
+
+
+parseBlankNodeLabel : Line -> Int -> Result String ( String, Int )
 parseBlankNodeLabel line startPos =
     let
         endPos : Int
@@ -190,168 +204,284 @@ parseBlankNodeLabel line startPos =
         Err "Empty blank node label"
 
     else
-        Ok ( String.slice startPos endPos line, endPos )
+        Ok ( String.slice startPos endPos line.raw, endPos )
 
 
-findEndOfBlankNodeLabel : String -> Int -> Int
+findEndOfBlankNodeLabel : Line -> Int -> Int
 findEndOfBlankNodeLabel line pos =
-    if pos >= String.length line then
+    if pos >= line.len then
+        pos
+
+    else if isBlankNodeCharStr (at line pos) then
+        findEndOfBlankNodeLabel line (pos + 1)
+
+    else
+        pos
+
+
+isBlankNodeCharStr : String -> Bool
+isBlankNodeCharStr c =
+    (c >= "a" && c <= "z")
+        || (c >= "A" && c <= "Z")
+        || (c >= "0" && c <= "9")
+        || c == "_"
+        || c == "-"
+        || c == "."
+
+
+
+-- LITERAL: find unescaped closing quote, bulk slice, post-process escapes only if needed
+
+
+parseLiteral : Line -> Int -> Result String ( Term, Int )
+parseLiteral line pos =
+    case findUnescapedQuote line (pos + 1) of
+        Just endPos ->
+            let
+                content : String
+                content =
+                    String.slice (pos + 1) endPos line.raw
+
+                valueResult : Result String String
+                valueResult =
+                    if String.contains "\\" content then
+                        processStringEscapes (String.toList content) []
+
+                    else
+                        Ok content
+
+                pos2 : Int
+                pos2 =
+                    endPos + 1
+            in
+            valueResult
+                |> Result.andThen
+                    (\value ->
+                        if at2 line pos2 == "^^" then
+                            parseIriRef line (pos2 + 2)
+                                |> Result.map
+                                    (\( datatype, pos3 ) ->
+                                        ( LiteralTerm { value = value, datatype = datatype, language = Nothing }, pos3 )
+                                    )
+
+                        else if at line pos2 == "@" then
+                            parseLangTag line (pos2 + 1)
+                                |> Result.map
+                                    (\( lang, pos3 ) ->
+                                        ( LiteralTerm { value = value, datatype = rdfLangString, language = Just lang }, pos3 )
+                                    )
+
+                        else
+                            Ok ( LiteralTerm { value = value, datatype = xsdString, language = Nothing }, pos2 )
+                    )
+
+        Nothing ->
+            Err "Unterminated literal string"
+
+
+findUnescapedQuote : Line -> Int -> Maybe Int
+findUnescapedQuote line pos =
+    if pos >= line.len then
+        Nothing
+
+    else
+        let
+            c : String
+            c =
+                at line pos
+        in
+        if c == "\"" then
+            Just pos
+
+        else if c == "\\" then
+            findUnescapedQuote line (pos + 2)
+
+        else
+            findUnescapedQuote line (pos + 1)
+
+
+
+-- LANGUAGE TAG
+
+
+parseLangTag : Line -> Int -> Result String ( String, Int )
+parseLangTag line startPos =
+    let
+        endPos : Int
+        endPos =
+            findEndOfLangTag line startPos
+    in
+    if endPos == startPos then
+        Err "Empty language tag"
+
+    else
+        Ok ( String.slice startPos endPos line.raw, endPos )
+
+
+findEndOfLangTag : Line -> Int -> Int
+findEndOfLangTag line pos =
+    if pos >= line.len then
+        pos
+
+    else if isLangTagCharStr (at line pos) then
+        findEndOfLangTag line (pos + 1)
+
+    else
+        pos
+
+
+isLangTagCharStr : String -> Bool
+isLangTagCharStr c =
+    (c >= "a" && c <= "z")
+        || (c >= "A" && c <= "Z")
+        || (c >= "0" && c <= "9")
+        || c == "-"
+
+
+
+-- WHITESPACE
+
+
+skipSpaces : Line -> Int -> Int
+skipSpaces line pos =
+    if pos >= line.len then
         pos
 
     else
         let
-            c : Char
+            c : String
             c =
-                charAt line pos
+                at line pos
         in
-        if isBlankNodeChar c then
-            findEndOfBlankNodeLabel line (pos + 1)
+        if c == " " || c == "\t" then
+            skipSpaces line (pos + 1)
 
         else
             pos
 
 
-isBlankNodeChar : Char -> Bool
-isBlankNodeChar c =
-    Char.isAlphaNum c || c == '_' || c == '-' || c == '.'
+
+-- CHARACTER ACCESS (no toList/head/withDefault overhead)
 
 
-parseLiteral : String -> Int -> Result String ( Term, Int )
-parseLiteral line pos =
-    -- pos points to opening '"'
-    parseLiteralString line (pos + 1) []
-        |> Result.andThen
-            (\( value, pos2 ) ->
-                if String.startsWith "^^" (String.dropLeft pos2 line) then
-                    -- Typed literal
-                    parseIriRef line (pos2 + 2)
-                        |> Result.map
-                            (\( datatype, pos3 ) ->
-                                ( LiteralTerm { value = value, datatype = datatype, language = Nothing }, pos3 )
-                            )
-
-                else if charAt line pos2 == '@' then
-                    -- Language-tagged literal
-                    parseLangTag line (pos2 + 1)
-                        |> Result.map
-                            (\( lang, pos3 ) ->
-                                ( LiteralTerm { value = value, datatype = rdfLangString, language = Just lang }, pos3 )
-                            )
-
-                else
-                    -- Plain literal
-                    Ok ( LiteralTerm { value = value, datatype = xsdString, language = Nothing }, pos2 )
-            )
+at : Line -> Int -> String
+at line pos =
+    String.slice pos (pos + 1) line.raw
 
 
-parseLiteralString : String -> Int -> List Char -> Result String ( String, Int )
-parseLiteralString line pos acc =
-    if pos >= String.length line then
-        Err "Unterminated literal string"
+at2 : Line -> Int -> String
+at2 line pos =
+    String.slice pos (pos + 2) line.raw
 
-    else
-        let
-            c : Char
-            c =
-                charAt line pos
-        in
-        if c == '"' then
-            Ok ( String.fromList (List.reverse acc), pos + 1 )
 
-        else if c == '\\' then
-            parseStringEscape line (pos + 1)
+
+-- ESCAPE POST-PROCESSING (only runs when content contains backslash)
+
+
+processIriEscapes : List Char -> List Char -> Result String String
+processIriEscapes chars acc =
+    case chars of
+        [] ->
+            Ok (String.fromList (List.reverse acc))
+
+        '\\' :: 'u' :: rest ->
+            takeHex 4 rest
                 |> Result.andThen
-                    (\( ch, nextPos ) ->
-                        parseLiteralString line nextPos (ch :: acc)
+                    (\( code, remaining ) ->
+                        processIriEscapes remaining (Char.fromCode code :: acc)
                     )
 
-        else
-            parseLiteralString line (pos + 1) (c :: acc)
+        '\\' :: 'U' :: rest ->
+            takeHex 8 rest
+                |> Result.andThen
+                    (\( code, remaining ) ->
+                        processIriEscapes remaining (Char.fromCode code :: acc)
+                    )
+
+        '\\' :: c :: _ ->
+            Err ("Expected 'u' or 'U' after '\\' in IRI, got: " ++ String.fromChar c)
+
+        '\\' :: [] ->
+            Err "Unterminated unicode escape"
+
+        c :: rest ->
+            processIriEscapes rest (c :: acc)
 
 
-parseStringEscape : String -> Int -> Result String ( Char, Int )
-parseStringEscape line pos =
-    if pos >= String.length line then
-        Err "Unterminated escape sequence"
+processStringEscapes : List Char -> List Char -> Result String String
+processStringEscapes chars acc =
+    case chars of
+        [] ->
+            Ok (String.fromList (List.reverse acc))
 
-    else
-        let
-            c : Char
-            c =
-                charAt line pos
-        in
-        case c of
-            'n' ->
-                Ok ( '\n', pos + 1 )
+        '\\' :: 'n' :: rest ->
+            processStringEscapes rest ('\n' :: acc)
 
-            'r' ->
-                Ok ( '\u{000D}', pos + 1 )
+        '\\' :: 'r' :: rest ->
+            processStringEscapes rest ('\u{000D}' :: acc)
 
-            't' ->
-                Ok ( '\t', pos + 1 )
+        '\\' :: 't' :: rest ->
+            processStringEscapes rest ('\t' :: acc)
 
-            '\\' ->
-                Ok ( '\\', pos + 1 )
+        '\\' :: '\\' :: rest ->
+            processStringEscapes rest ('\\' :: acc)
 
-            '"' ->
-                Ok ( '"', pos + 1 )
+        '\\' :: '"' :: rest ->
+            processStringEscapes rest ('"' :: acc)
 
-            'b' ->
-                Ok ( '\u{0008}', pos + 1 )
+        '\\' :: 'b' :: rest ->
+            processStringEscapes rest ('\u{0008}' :: acc)
 
-            'f' ->
-                Ok ( '\u{000C}', pos + 1 )
+        '\\' :: 'f' :: rest ->
+            processStringEscapes rest ('\u{000C}' :: acc)
 
-            'u' ->
-                parseHexChars line (pos + 1) 4
-                    |> Result.map (\( code, p ) -> ( Char.fromCode code, p ))
+        '\\' :: 'u' :: rest ->
+            takeHex 4 rest
+                |> Result.andThen
+                    (\( code, remaining ) ->
+                        processStringEscapes remaining (Char.fromCode code :: acc)
+                    )
 
-            'U' ->
-                parseHexChars line (pos + 1) 8
-                    |> Result.map (\( code, p ) -> ( Char.fromCode code, p ))
+        '\\' :: 'U' :: rest ->
+            takeHex 8 rest
+                |> Result.andThen
+                    (\( code, remaining ) ->
+                        processStringEscapes remaining (Char.fromCode code :: acc)
+                    )
 
-            _ ->
-                Err ("Unknown escape: \\" ++ String.fromChar c)
+        '\\' :: c :: _ ->
+            Err ("Unknown escape: \\" ++ String.fromChar c)
 
+        '\\' :: [] ->
+            Err "Unterminated escape sequence"
 
-parseUnicodeEscape : String -> Int -> Result String ( Char, Int )
-parseUnicodeEscape line pos =
-    if pos >= String.length line then
-        Err "Unterminated unicode escape"
-
-    else
-        let
-            c : Char
-            c =
-                charAt line pos
-        in
-        case c of
-            'u' ->
-                parseHexChars line (pos + 1) 4
-                    |> Result.map (\( code, p ) -> ( Char.fromCode code, p ))
-
-            'U' ->
-                parseHexChars line (pos + 1) 8
-                    |> Result.map (\( code, p ) -> ( Char.fromCode code, p ))
-
-            _ ->
-                Err ("Expected 'u' or 'U' after '\\' in IRI, got: " ++ String.fromChar c)
+        c :: rest ->
+            processStringEscapes rest (c :: acc)
 
 
-parseHexChars : String -> Int -> Int -> Result String ( Int, Int )
-parseHexChars line pos count =
+takeHex : Int -> List Char -> Result String ( Int, List Char )
+takeHex count chars =
     let
-        hexStr : String
-        hexStr =
-            String.slice pos (pos + count) line
+        hexChars : List Char
+        hexChars =
+            List.take count chars
+
+        rest : List Char
+        rest =
+            List.drop count chars
     in
-    if String.length hexStr /= count then
+    if List.length hexChars /= count then
         Err "Not enough hex digits"
 
     else
+        let
+            hexStr : String
+            hexStr =
+                String.fromList hexChars
+        in
         case hexStringToInt hexStr of
             Just n ->
-                Ok ( n, pos + count )
+                Ok ( n, rest )
 
             Nothing ->
                 Err ("Invalid hex: " ++ hexStr)
@@ -363,8 +493,8 @@ hexStringToInt str =
         |> String.toLower
         |> String.toList
         |> List.foldl
-            (\c acc ->
-                acc
+            (\c a ->
+                a
                     |> Maybe.andThen
                         (\n ->
                             hexCharValue c |> Maybe.map (\v -> n * 16 + v)
@@ -388,55 +518,3 @@ hexCharValue c =
 
     else
         Nothing
-
-
-parseLangTag : String -> Int -> Result String ( String, Int )
-parseLangTag line startPos =
-    let
-        endPos : Int
-        endPos =
-            findEndOfLangTag line startPos
-    in
-    if endPos == startPos then
-        Err "Empty language tag"
-
-    else
-        Ok ( String.slice startPos endPos line, endPos )
-
-
-findEndOfLangTag : String -> Int -> Int
-findEndOfLangTag line pos =
-    if pos >= String.length line then
-        pos
-
-    else
-        let
-            c : Char
-            c =
-                charAt line pos
-        in
-        if Char.isAlpha c || c == '-' || Char.isDigit c then
-            findEndOfLangTag line (pos + 1)
-
-        else
-            pos
-
-
-skipSpaces : String -> Int -> Int
-skipSpaces line pos =
-    if pos >= String.length line then
-        pos
-
-    else if charAt line pos == ' ' || charAt line pos == '\t' then
-        skipSpaces line (pos + 1)
-
-    else
-        pos
-
-
-charAt : String -> Int -> Char
-charAt str pos =
-    String.slice pos (pos + 1) str
-        |> String.toList
-        |> List.head
-        |> Maybe.withDefault '\u{0000}'

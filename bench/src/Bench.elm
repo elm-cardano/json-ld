@@ -36,9 +36,6 @@ module Bench exposing
     , v1_parse_10
     , v1_parse_100
     , v1_parse_long_literal
-    , v3_parse_10
-    , v3_parse_100
-    , v3_parse_long_literal
     )
 
 {-| Benchmark functions for json-ld hot paths.
@@ -54,7 +51,7 @@ Useful with elm-bench:
 elm-bench -f Bench.classify_object -f Bench.v1_classify_object "()"
 
 # NQuads parsing
-elm-bench -f Bench.parse_100 -f Bench.v1_parse_100 -f Bench.v3_parse_100 "()"
+elm-bench -f Bench.parse_100 -f Bench.v1_parse_100 "()"
 
 # expandIri
 elm-bench -f Bench.expandIri_keyword -f Bench.v1_expandIri_keyword "()"
@@ -82,8 +79,6 @@ import V1.ClassifyValue as V1ClassifyValue
 import V1.Context as V1Context
 import V1.IdentifierIssuer as V1Issuer
 import V1.NQuadsParse as V1Parse
-import V3.NQuadsParse as V3Parse
-
 
 
 -- PRE-BUILT INPUTS
@@ -641,19 +636,3 @@ canonicalize_cycle () =
 
 
 
--- NQUADS PARSING (V3 — delimiter-first bulk slicing)
-
-
-v3_parse_10 : () -> Result String JsonLd.Rdf.Dataset
-v3_parse_10 () =
-    V3Parse.parse nquads10
-
-
-v3_parse_100 : () -> Result String JsonLd.Rdf.Dataset
-v3_parse_100 () =
-    V3Parse.parse nquads100
-
-
-v3_parse_long_literal : () -> Result String JsonLd.Rdf.Dataset
-v3_parse_long_literal () =
-    V3Parse.parse nquadsLongLiteral

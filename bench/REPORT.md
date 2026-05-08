@@ -72,7 +72,7 @@ V2's `Array Char` parser was slower. Two new approaches were tested:
 
 V3 wins by eliminating per-character Elm overhead entirely for the common case
 (no escapes). Bulk `String.slice` extracts IRI/literal content in one operation
-instead of building a `List Char` one element at a time.
+instead of building a `List Char` one element at a time. **Applied to `src/`.**
 
 V4 has too much combinator machinery (state tracking, row/col, `oneOf`
 backtracking) for N-Quads' simple grammar. It only wins on the long literal
@@ -135,5 +135,5 @@ gains at the pipeline level (`expand_*`, `toRdf_*` benchmarks).
 ### bench/ cleanup
 
 V2 vendored code removed (adopted optimizations now live in `src/`).
-V4 vendored code removed (dropped). V3 parser kept for comparison
-(not yet applied to `src/`).
+V4 vendored code removed (dropped). V3 parser applied to `src/` and
+vendored copy removed.
