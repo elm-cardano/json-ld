@@ -1,7 +1,6 @@
 # json-ld performance report
 
-Baseline: V1 vendored copies (pre-optimization).
-Current: implementations in `../src`.
+Baseline (V1): vendored copies in `bench/src/V1/` (identical to current `../src`).
 V2: optimized implementations in `bench/src/V2/`.
 
 ## Identified hot functions
@@ -22,27 +21,25 @@ V2: optimized implementations in `bench/src/V2/`.
 
 ## Results
 
-| Benchmark | V1 (ns/run) | Current (ns/run) | V2 (ns/run) | V2 vs Current |
-|-----------|------------:|------------------:|------------:|--------------:|
-| classify_null | | | | |
-| classify_string | | | | |
-| classify_number | | | | |
-| classify_bool | | | | |
-| classify_array | | | | |
-| classify_object | | | | |
-| parse_10 | | | | |
-| parse_100 | | | | |
-| parse_long_literal | | | | |
-| expandIri_keyword | | | | |
-| expandIri_term | | | | |
-| expandIri_compact | | | | |
-| expandIri_vocab | | | | |
-| issuer_10 | | | | |
-| issuer_100 | | | | |
-| expand_20 | | | — | — |
-| expand_100 | | | — | — |
-| toRdf_20 | | | — | — |
-| toRdf_100 | | | — | — |
-| canonicalize_no_blanks | | | — | — |
-| canonicalize_blanks | | | — | — |
-| canonicalize_cycle | | | — | — |
+| Benchmark | Current (ns/run) | V2 (ns/run) | V2 vs Current |
+|-----------|------------------:|------------:|--------------:|
+| classify_object | 364 | 309 | **15% faster** |
+| parse_10 | 23,886 | 27,247 | 14% slower |
+| parse_100 | 239,194 | 274,617 | 15% slower |
+| parse_long_literal | 35,918 | 46,563 | 30% slower |
+| expandIri_keyword | 126 | 17 | **86% faster** |
+| issuer_100 | 59,218 | 39,968 | **33% faster** |
+
+## Verdict
+
+| Optimization | Result | Decision |
+|-------------|--------|----------|
+| `Set.member` for isKeyword | 86% faster | **Adopt** |
+| `cons` + reverse for IdentifierIssuer | 33% faster | **Adopt** |
+| `Decode.oneOf` for classifyValue | 15% faster | **Adopt** |
+| `Array Char` for NQuads parser | 14–30% slower | **Drop** |
+
+The `Array Char` approach regresses because Elm's `Array` is a persistent tree
+(not a flat JS array). The upfront `Array.fromList (String.toList str)` cost
+is not recouped by cheaper per-element lookups. The original `String.slice`
+approach leverages fast JS string operations under the hood.
