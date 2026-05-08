@@ -1,0 +1,469 @@
+module Bench exposing
+    ( canonicalize_blanks
+    , canonicalize_cycle
+    , canonicalize_no_blanks
+    , classify_array
+    , classify_bool
+    , classify_null
+    , classify_number
+    , classify_object
+    , classify_string
+    , expandIri_compact
+    , expandIri_keyword
+    , expandIri_term
+    , expandIri_vocab
+    , issuer_10
+    , issuer_100
+    , parse_10
+    , parse_100
+    , v1_classify_array
+    , v1_classify_bool
+    , v1_classify_null
+    , v1_classify_number
+    , v1_classify_object
+    , v1_classify_string
+    , v1_expandIri_compact
+    , v1_expandIri_keyword
+    , v1_expandIri_term
+    , v1_expandIri_vocab
+    , v1_issuer_10
+    , v1_issuer_100
+    , v1_parse_10
+    , v1_parse_100
+    )
+
+{-| Benchmark functions for json-ld hot paths.
+
+`v1_` prefixed functions use the vendored baseline (pre-optimization).
+Unprefixed functions use the current implementation from `../src`.
+
+Each function takes `()` and exercises a pre-built input.
+Useful with elm-bench:
+
+```sh
+# classifyValue
+elm-bench -f Bench.classify_object -f Bench.v1_classify_object "()"
+
+# NQuads parsing
+elm-bench -f Bench.parse_100 -f Bench.v1_parse_100 "()"
+
+# expandIri / isKeyword
+elm-bench -f Bench.expandIri_keyword -f Bench.v1_expandIri_keyword "()"
+
+# IdentifierIssuer
+elm-bench -f Bench.issuer_100 -f Bench.v1_issuer_100 "()"
+
+# Canonicalization (full pipeline, no V1 comparison)
+elm-bench -f Bench.canonicalize_blanks -f Bench.canonicalize_cycle "()"
+```
+
+-}
+
+import Dict
+import Json.Encode as Encode
+import JsonLd.Canonicalize as Canonicalize
+import JsonLd.Internal.Canon.IdentifierIssuer as Issuer
+import JsonLd.Internal.Expansion.Context as Context
+import JsonLd.Internal.JsonValue as JsonValue
+import JsonLd.Internal.NQuads.Parse as Parse
+import JsonLd.Rdf exposing (Term(..), xsdString)
+import V1.ClassifyValue as V1ClassifyValue
+import V1.Context as V1Context
+import V1.IdentifierIssuer as V1Issuer
+import V1.NQuadsParse as V1Parse
+
+
+
+-- PRE-BUILT INPUTS
+
+
+jsonNull : Encode.Value
+jsonNull =
+    Encode.null
+
+
+jsonString : Encode.Value
+jsonString =
+    Encode.string "http://example.org/something"
+
+
+jsonNumber : Encode.Value
+jsonNumber =
+    Encode.float 42.5
+
+
+jsonBool : Encode.Value
+jsonBool =
+    Encode.bool True
+
+
+jsonArray : Encode.Value
+jsonArray =
+    Encode.list Encode.int (List.range 1 10)
+
+
+jsonObject : Encode.Value
+jsonObject =
+    Encode.object
+        [ ( "@context", Encode.object [ ( "@vocab", Encode.string "http://schema.org/" ) ] )
+        , ( "@id", Encode.string "http://example.org/thing" )
+        , ( "name", Encode.string "Alice" )
+        , ( "age", Encode.int 30 )
+        ]
+
+
+nquads10 : String
+nquads10 =
+    List.range 0 9
+        |> List.map
+            (\i ->
+                "<http://example.org/s"
+                    ++ String.fromInt i
+                    ++ "> <http://example.org/p> \"value"
+                    ++ String.fromInt i
+                    ++ "\" .\n"
+            )
+        |> String.concat
+
+
+nquads100 : String
+nquads100 =
+    List.range 0 99
+        |> List.map
+            (\i ->
+                "<http://example.org/s"
+                    ++ String.fromInt i
+                    ++ "> <http://example.org/p> \"value"
+                    ++ String.fromInt i
+                    ++ "\" .\n"
+            )
+        |> String.concat
+
+
+expandIriContext : Context.ActiveContext
+expandIriContext =
+    { termDefinitions =
+        Dict.fromList
+            [ ( "name"
+              , { iriMapping = "http://schema.org/name"
+                , reverse = False
+                , typeMapping = Nothing
+                , languageMapping = Nothing
+                , containerMapping = []
+                , protected = False
+                , prefixFlag = False
+                }
+              )
+            , ( "foaf"
+              , { iriMapping = "http://xmlns.com/foaf/0.1/"
+                , reverse = False
+                , typeMapping = Nothing
+                , languageMapping = Nothing
+                , containerMapping = []
+                , protected = False
+                , prefixFlag = True
+                }
+              )
+            ]
+    , baseIri = Just "http://example.org/"
+    , vocabularyMapping = Just "http://schema.org/"
+    , defaultLanguage = Nothing
+    }
+
+
+v1ExpandIriContext : V1Context.ActiveContext
+v1ExpandIriContext =
+    { termDefinitions =
+        Dict.fromList
+            [ ( "name"
+              , { iriMapping = "http://schema.org/name"
+                , reverse = False
+                , typeMapping = Nothing
+                , languageMapping = Nothing
+                , containerMapping = []
+                , protected = False
+                , prefixFlag = False
+                }
+              )
+            , ( "foaf"
+              , { iriMapping = "http://xmlns.com/foaf/0.1/"
+                , reverse = False
+                , typeMapping = Nothing
+                , languageMapping = Nothing
+                , containerMapping = []
+                , protected = False
+                , prefixFlag = True
+                }
+              )
+            ]
+    , baseIri = Just "http://example.org/"
+    , vocabularyMapping = Just "http://schema.org/"
+    , defaultLanguage = Nothing
+    }
+
+
+blankNodeIds : List String
+blankNodeIds =
+    List.range 0 99 |> List.map (\i -> "b" ++ String.fromInt i)
+
+
+canonDatasetNoBlanks : JsonLd.Rdf.Dataset
+canonDatasetNoBlanks =
+    List.range 0 19
+        |> List.map
+            (\i ->
+                { subject = Iri ("http://example.org/s" ++ String.fromInt i)
+                , predicate = "http://example.org/p"
+                , object = LiteralTerm { value = "val" ++ String.fromInt i, datatype = xsdString, language = Nothing }
+                , graph = Nothing
+                }
+            )
+
+
+canonDatasetBlanks : JsonLd.Rdf.Dataset
+canonDatasetBlanks =
+    List.range 0 4
+        |> List.concatMap
+            (\i ->
+                [ { subject = BlankNode ("b" ++ String.fromInt i)
+                  , predicate = "http://example.org/p"
+                  , object = LiteralTerm { value = "val" ++ String.fromInt i, datatype = xsdString, language = Nothing }
+                  , graph = Nothing
+                  }
+                , { subject = BlankNode ("b" ++ String.fromInt i)
+                  , predicate = "http://example.org/q"
+                  , object = Iri ("http://example.org/o" ++ String.fromInt i)
+                  , graph = Nothing
+                  }
+                ]
+            )
+
+
+canonDatasetCycle : JsonLd.Rdf.Dataset
+canonDatasetCycle =
+    [ { subject = BlankNode "a", predicate = "http://example.org/next", object = BlankNode "b", graph = Nothing }
+    , { subject = BlankNode "b", predicate = "http://example.org/next", object = BlankNode "c", graph = Nothing }
+    , { subject = BlankNode "c", predicate = "http://example.org/next", object = BlankNode "a", graph = Nothing }
+    , { subject = BlankNode "a", predicate = "http://example.org/prev", object = BlankNode "c", graph = Nothing }
+    , { subject = BlankNode "b", predicate = "http://example.org/prev", object = BlankNode "a", graph = Nothing }
+    , { subject = BlankNode "c", predicate = "http://example.org/prev", object = BlankNode "b", graph = Nothing }
+    ]
+
+
+
+-- CLASSIFY VALUE (current)
+
+
+classify_null : () -> JsonValue.JsonType
+classify_null () =
+    JsonValue.classifyValue jsonNull
+
+
+classify_string : () -> JsonValue.JsonType
+classify_string () =
+    JsonValue.classifyValue jsonString
+
+
+classify_number : () -> JsonValue.JsonType
+classify_number () =
+    JsonValue.classifyValue jsonNumber
+
+
+classify_bool : () -> JsonValue.JsonType
+classify_bool () =
+    JsonValue.classifyValue jsonBool
+
+
+classify_array : () -> JsonValue.JsonType
+classify_array () =
+    JsonValue.classifyValue jsonArray
+
+
+classify_object : () -> JsonValue.JsonType
+classify_object () =
+    JsonValue.classifyValue jsonObject
+
+
+
+-- CLASSIFY VALUE (V1 baseline)
+
+
+v1_classify_null : () -> V1ClassifyValue.JsonType
+v1_classify_null () =
+    V1ClassifyValue.classifyValue jsonNull
+
+
+v1_classify_string : () -> V1ClassifyValue.JsonType
+v1_classify_string () =
+    V1ClassifyValue.classifyValue jsonString
+
+
+v1_classify_number : () -> V1ClassifyValue.JsonType
+v1_classify_number () =
+    V1ClassifyValue.classifyValue jsonNumber
+
+
+v1_classify_bool : () -> V1ClassifyValue.JsonType
+v1_classify_bool () =
+    V1ClassifyValue.classifyValue jsonBool
+
+
+v1_classify_array : () -> V1ClassifyValue.JsonType
+v1_classify_array () =
+    V1ClassifyValue.classifyValue jsonArray
+
+
+v1_classify_object : () -> V1ClassifyValue.JsonType
+v1_classify_object () =
+    V1ClassifyValue.classifyValue jsonObject
+
+
+
+-- NQUADS PARSING (current)
+
+
+parse_10 : () -> Result String JsonLd.Rdf.Dataset
+parse_10 () =
+    Parse.parse nquads10
+
+
+parse_100 : () -> Result String JsonLd.Rdf.Dataset
+parse_100 () =
+    Parse.parse nquads100
+
+
+
+-- NQUADS PARSING (V1 baseline)
+
+
+v1_parse_10 : () -> Result String JsonLd.Rdf.Dataset
+v1_parse_10 () =
+    V1Parse.parse nquads10
+
+
+v1_parse_100 : () -> Result String JsonLd.Rdf.Dataset
+v1_parse_100 () =
+    V1Parse.parse nquads100
+
+
+
+-- EXPAND IRI (current)
+
+
+expandIri_keyword : () -> String
+expandIri_keyword () =
+    Context.expandIri expandIriContext "@type" { vocab = True, documentRelative = False }
+
+
+expandIri_term : () -> String
+expandIri_term () =
+    Context.expandIri expandIriContext "name" { vocab = True, documentRelative = False }
+
+
+expandIri_compact : () -> String
+expandIri_compact () =
+    Context.expandIri expandIriContext "foaf:name" { vocab = True, documentRelative = False }
+
+
+expandIri_vocab : () -> String
+expandIri_vocab () =
+    Context.expandIri expandIriContext "unknownTerm" { vocab = True, documentRelative = False }
+
+
+
+-- EXPAND IRI (V1 baseline)
+
+
+v1_expandIri_keyword : () -> String
+v1_expandIri_keyword () =
+    V1Context.expandIri v1ExpandIriContext "@type" { vocab = True, documentRelative = False }
+
+
+v1_expandIri_term : () -> String
+v1_expandIri_term () =
+    V1Context.expandIri v1ExpandIriContext "name" { vocab = True, documentRelative = False }
+
+
+v1_expandIri_compact : () -> String
+v1_expandIri_compact () =
+    V1Context.expandIri v1ExpandIriContext "foaf:name" { vocab = True, documentRelative = False }
+
+
+v1_expandIri_vocab : () -> String
+v1_expandIri_vocab () =
+    V1Context.expandIri v1ExpandIriContext "unknownTerm" { vocab = True, documentRelative = False }
+
+
+
+-- IDENTIFIER ISSUER (current)
+
+
+issuer_10 : () -> List String
+issuer_10 () =
+    issueN (List.take 10 blankNodeIds) (Issuer.new "c14n")
+
+
+issuer_100 : () -> List String
+issuer_100 () =
+    issueN blankNodeIds (Issuer.new "c14n")
+
+
+issueN : List String -> Issuer.IdentifierIssuer -> List String
+issueN ids issuer =
+    case ids of
+        [] ->
+            Issuer.issuedOrder issuer
+
+        id :: rest ->
+            let
+                ( _, newIssuer ) =
+                    Issuer.getId id issuer
+            in
+            issueN rest newIssuer
+
+
+
+-- IDENTIFIER ISSUER (V1 baseline)
+
+
+v1_issuer_10 : () -> List String
+v1_issuer_10 () =
+    v1IssueN (List.take 10 blankNodeIds) (V1Issuer.new "c14n")
+
+
+v1_issuer_100 : () -> List String
+v1_issuer_100 () =
+    v1IssueN blankNodeIds (V1Issuer.new "c14n")
+
+
+v1IssueN : List String -> V1Issuer.IdentifierIssuer -> List String
+v1IssueN ids issuer =
+    case ids of
+        [] ->
+            V1Issuer.issuedOrder issuer
+
+        id :: rest ->
+            let
+                ( _, newIssuer ) =
+                    V1Issuer.getId id issuer
+            in
+            v1IssueN rest newIssuer
+
+
+
+-- CANONICALIZATION (full pipeline, current only)
+
+
+canonicalize_no_blanks : () -> String
+canonicalize_no_blanks () =
+    Canonicalize.canonicalize canonDatasetNoBlanks
+
+
+canonicalize_blanks : () -> String
+canonicalize_blanks () =
+    Canonicalize.canonicalize canonDatasetBlanks
+
+
+canonicalize_cycle : () -> String
+canonicalize_cycle () =
+    Canonicalize.canonicalize canonDatasetCycle
