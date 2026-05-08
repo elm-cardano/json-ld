@@ -1,0 +1,556 @@
+module JsonLd.Internal.Canon.Algorithm exposing (canonicalize, CanonicalizationResult)
+
+import Dict exposing (Dict)
+import JsonLd.Internal.Canon.IdentifierIssuer as Issuer exposing (IdentifierIssuer)
+import JsonLd.Internal.NQuads.Serialize as Serialize
+import JsonLd.Rdf exposing (..)
+
+
+type alias CanonicalizationResult =
+    { dataset : Dataset
+    , issuerMap : Dict String String
+    }
+
+
+type alias State =
+    { blankNodeToQuads : Dict String (List Quad)
+    , hashToBlankNodes : Dict String (List String)
+    , canonicalIssuer : IdentifierIssuer
+    , hashAlgorithm : String -> String
+    }
+
+
+
+-- MAIN ALGORITHM
+
+
+canonicalize : (String -> String) -> Dataset -> CanonicalizationResult
+canonicalize hashAlgorithm dataset =
+    let
+        state =
+            initialize hashAlgorithm dataset
+
+        -- Step 3: compute first-degree hashes
+        stateWithHashes =
+            computeFirstDegreeHashes state
+
+        -- Step 4: assign unique first-degree hashes
+        stateAfterUnique =
+            assignUniqueHashes stateWithHashes
+
+        -- Step 5: handle non-unique hashes via N-degree
+        stateAfterNDegree =
+            assignNDegreeHashes stateAfterUnique
+
+        -- Step 6: replace blank nodes and sort
+        finalDataset =
+            dataset
+                |> List.map (replaceBlankNodesInQuad stateAfterNDegree.canonicalIssuer)
+                |> List.sortBy Serialize.serializeQuad
+
+        issuerMap =
+            buildIssuerMap stateAfterNDegree.canonicalIssuer
+    in
+    { dataset = finalDataset, issuerMap = issuerMap }
+
+
+
+-- STEP 1-2: INITIALIZATION
+
+
+initialize : (String -> String) -> Dataset -> State
+initialize hashAlgorithm dataset =
+    let
+        blankNodeToQuads =
+            List.foldl indexQuad Dict.empty dataset
+    in
+    { blankNodeToQuads = blankNodeToQuads
+    , hashToBlankNodes = Dict.empty
+    , canonicalIssuer = Issuer.new "c14n"
+    , hashAlgorithm = hashAlgorithm
+    }
+
+
+indexQuad : Quad -> Dict String (List Quad) -> Dict String (List Quad)
+indexQuad quad acc =
+    acc
+        |> indexTermQuad quad quad.subject
+        |> indexTermQuad quad quad.object
+        |> indexGraphQuad quad
+
+
+indexTermQuad : Quad -> Term -> Dict String (List Quad) -> Dict String (List Quad)
+indexTermQuad quad term acc =
+    case term of
+        BlankNode label ->
+            Dict.update label
+                (\existing ->
+                    Just (quad :: Maybe.withDefault [] existing)
+                )
+                acc
+
+        _ ->
+            acc
+
+
+indexGraphQuad : Quad -> Dict String (List Quad) -> Dict String (List Quad)
+indexGraphQuad quad acc =
+    case quad.graph of
+        Just (BlankNode label) ->
+            Dict.update label
+                (\existing ->
+                    Just (quad :: Maybe.withDefault [] existing)
+                )
+                acc
+
+        _ ->
+            acc
+
+
+
+-- STEP 3: HASH FIRST-DEGREE QUADS
+
+
+computeFirstDegreeHashes : State -> State
+computeFirstDegreeHashes state =
+    let
+        blankNodeIds =
+            Dict.keys state.blankNodeToQuads
+
+        hashToBlankNodes =
+            List.foldl
+                (\bnId acc ->
+                    let
+                        hash =
+                            hashFirstDegreeQuads state bnId
+                    in
+                    Dict.update hash
+                        (\existing ->
+                            Just (Maybe.withDefault [] existing ++ [ bnId ])
+                        )
+                        acc
+                )
+                Dict.empty
+                blankNodeIds
+    in
+    { state | hashToBlankNodes = hashToBlankNodes }
+
+
+hashFirstDegreeQuads : State -> String -> String
+hashFirstDegreeQuads state refBlankNodeId =
+    let
+        quads =
+            Dict.get refBlankNodeId state.blankNodeToQuads
+                |> Maybe.withDefault []
+
+        nquads =
+            quads
+                |> List.map (substituteFirstDegree refBlankNodeId)
+                |> List.map Serialize.serializeQuad
+                |> List.sort
+                |> String.concat
+    in
+    state.hashAlgorithm nquads
+
+
+substituteFirstDegree : String -> Quad -> Quad
+substituteFirstDegree refId quad =
+    { subject = substituteTermFirstDegree refId quad.subject
+    , predicate = quad.predicate
+    , object = substituteTermFirstDegree refId quad.object
+    , graph = Maybe.map (substituteTermFirstDegree refId) quad.graph
+    }
+
+
+substituteTermFirstDegree : String -> Term -> Term
+substituteTermFirstDegree refId term =
+    case term of
+        BlankNode label ->
+            if label == refId then
+                BlankNode "a"
+
+            else
+                BlankNode "z"
+
+        _ ->
+            term
+
+
+
+-- STEP 4: ASSIGN UNIQUE HASHES
+
+
+assignUniqueHashes : State -> State
+assignUniqueHashes state =
+    let
+        sortedHashes =
+            Dict.toList state.hashToBlankNodes
+                |> List.sortBy Tuple.first
+    in
+    List.foldl
+        (\( hash, bnIds ) accState ->
+            if List.length bnIds == 1 then
+                case bnIds of
+                    [ bnId ] ->
+                        let
+                            ( _, newIssuer ) =
+                                Issuer.getId bnId accState.canonicalIssuer
+                        in
+                        { accState
+                            | canonicalIssuer = newIssuer
+                            , hashToBlankNodes = Dict.remove hash accState.hashToBlankNodes
+                        }
+
+                    _ ->
+                        accState
+
+            else
+                accState
+        )
+        state
+        sortedHashes
+
+
+
+-- STEP 5: N-DEGREE HASHING
+
+
+assignNDegreeHashes : State -> State
+assignNDegreeHashes state =
+    let
+        sortedHashes =
+            Dict.toList state.hashToBlankNodes
+                |> List.sortBy Tuple.first
+    in
+    List.foldl
+        (\( _, bnIds ) accState ->
+            let
+                hashPathResults =
+                    bnIds
+                        |> List.filterMap
+                            (\bnId ->
+                                if Issuer.hasId bnId accState.canonicalIssuer then
+                                    Nothing
+
+                                else
+                                    let
+                                        tempIssuer =
+                                            Issuer.new "b"
+
+                                        ( _, tempIssuer2 ) =
+                                            Issuer.getId bnId tempIssuer
+
+                                        result =
+                                            hashNDegreeQuads accState bnId tempIssuer2
+                                    in
+                                    Just result
+                            )
+                        |> List.sortBy .hash
+
+                newIssuer =
+                    List.foldl
+                        (\result issuer ->
+                            List.foldl
+                                (\existingId iss ->
+                                    Tuple.second (Issuer.getId existingId iss)
+                                )
+                                issuer
+                                (Issuer.issuedOrder result.issuer)
+                        )
+                        accState.canonicalIssuer
+                        hashPathResults
+            in
+            { accState | canonicalIssuer = newIssuer }
+        )
+        state
+        sortedHashes
+
+
+
+-- HASH N-DEGREE QUADS (HNDQ)
+
+
+type alias NDegreeResult =
+    { hash : String
+    , issuer : IdentifierIssuer
+    }
+
+
+hashNDegreeQuads : State -> String -> IdentifierIssuer -> NDegreeResult
+hashNDegreeQuads state blankNodeId issuer =
+    let
+        relatedHashMap =
+            buildRelatedHashMap state blankNodeId issuer
+
+        sortedHashes =
+            Dict.toList relatedHashMap
+                |> List.sortBy Tuple.first
+
+        ( dataToHash, finalIssuer ) =
+            List.foldl
+                (\( relatedHash, blankNodeList ) ( accData, accIssuer ) ->
+                    let
+                        dataWithHash =
+                            accData ++ relatedHash
+
+                        chosenPath =
+                            ""
+
+                        chosenIssuer =
+                            accIssuer
+
+                        permResults =
+                            tryPermutations state blankNodeList accIssuer
+
+                        newData =
+                            dataWithHash ++ permResults.path
+                    in
+                    ( newData, permResults.issuer )
+                )
+                ( "", issuer )
+                sortedHashes
+    in
+    { hash = state.hashAlgorithm dataToHash
+    , issuer = finalIssuer
+    }
+
+
+type alias PermResult =
+    { path : String
+    , issuer : IdentifierIssuer
+    }
+
+
+tryPermutations : State -> List String -> IdentifierIssuer -> PermResult
+tryPermutations state blankNodeList issuer =
+    let
+        perms =
+            permutations blankNodeList
+    in
+    List.foldl
+        (\perm best ->
+            let
+                result =
+                    tryPermutation state perm issuer
+            in
+            if best.path == "" || result.path < best.path then
+                result
+
+            else
+                best
+        )
+        { path = "", issuer = issuer }
+        perms
+
+
+tryPermutation : State -> List String -> IdentifierIssuer -> PermResult
+tryPermutation state perm issuer =
+    let
+        tempIssuer =
+            Issuer.copy issuer
+
+        ( path, resultIssuer, skipRest ) =
+            List.foldl
+                (\relatedBn ( accPath, accIssuer, skip ) ->
+                    if skip then
+                        ( accPath, accIssuer, True )
+
+                    else
+                        let
+                            ( canonId, issuerAfterRelated ) =
+                                if Issuer.hasId relatedBn accIssuer then
+                                    Issuer.getId relatedBn accIssuer
+
+                                else
+                                    Issuer.getId relatedBn accIssuer
+
+                            newPath =
+                                accPath ++ canonId
+
+                            usesCanon =
+                                Issuer.hasId relatedBn issuer
+                        in
+                        if usesCanon then
+                            ( newPath, issuerAfterRelated, False )
+
+                        else
+                            let
+                                recursiveResult =
+                                    hashNDegreeQuads state relatedBn issuerAfterRelated
+                            in
+                            ( newPath ++ "<" ++ recursiveResult.hash ++ ">"
+                            , recursiveResult.issuer
+                            , False
+                            )
+                )
+                ( "", tempIssuer, False )
+                perm
+    in
+    { path = path, issuer = resultIssuer }
+
+
+buildRelatedHashMap : State -> String -> IdentifierIssuer -> Dict String (List String)
+buildRelatedHashMap state blankNodeId issuer =
+    let
+        quads =
+            Dict.get blankNodeId state.blankNodeToQuads
+                |> Maybe.withDefault []
+    in
+    List.foldl
+        (\quad acc ->
+            acc
+                |> addRelatedIfBlank state blankNodeId issuer quad quad.subject "s" quad
+                |> addRelatedIfBlank state blankNodeId issuer quad quad.object "o" quad
+                |> addRelatedGraphIfBlank state blankNodeId issuer quad
+        )
+        Dict.empty
+        quads
+
+
+addRelatedIfBlank :
+    State
+    -> String
+    -> IdentifierIssuer
+    -> Quad
+    -> Term
+    -> String
+    -> Quad
+    -> Dict String (List String)
+    -> Dict String (List String)
+addRelatedIfBlank state refId issuer quad term position sourceQuad acc =
+    case term of
+        BlankNode label ->
+            if label /= refId then
+                let
+                    hash =
+                        hashRelatedBlankNode state label sourceQuad issuer position
+                in
+                Dict.update hash
+                    (\existing ->
+                        Just (Maybe.withDefault [] existing ++ [ label ])
+                    )
+                    acc
+
+            else
+                acc
+
+        _ ->
+            acc
+
+
+addRelatedGraphIfBlank : State -> String -> IdentifierIssuer -> Quad -> Dict String (List String) -> Dict String (List String)
+addRelatedGraphIfBlank state refId issuer quad acc =
+    case quad.graph of
+        Just (BlankNode label) ->
+            if label /= refId then
+                let
+                    hash =
+                        hashRelatedBlankNode state label quad issuer "g"
+                in
+                Dict.update hash
+                    (\existing ->
+                        Just (Maybe.withDefault [] existing ++ [ label ])
+                    )
+                    acc
+
+            else
+                acc
+
+        _ ->
+            acc
+
+
+hashRelatedBlankNode : State -> String -> Quad -> IdentifierIssuer -> String -> String
+hashRelatedBlankNode state relatedId quad issuer position =
+    let
+        identifierPart =
+            case Issuer.getExistingId relatedId issuer of
+                Just canonId ->
+                    canonId
+
+                Nothing ->
+                    hashFirstDegreeQuads state relatedId
+
+        input =
+            position
+                ++ (if position /= "g" then
+                        "<" ++ quad.predicate ++ ">"
+
+                    else
+                        ""
+                   )
+                ++ identifierPart
+    in
+    state.hashAlgorithm input
+
+
+
+-- STEP 6: REPLACE AND SERIALIZE
+
+
+replaceBlankNodesInQuad : IdentifierIssuer -> Quad -> Quad
+replaceBlankNodesInQuad issuer quad =
+    { subject = replaceBlankNodeTerm issuer quad.subject
+    , predicate = quad.predicate
+    , object = replaceBlankNodeTerm issuer quad.object
+    , graph = Maybe.map (replaceBlankNodeTerm issuer) quad.graph
+    }
+
+
+replaceBlankNodeTerm : IdentifierIssuer -> Term -> Term
+replaceBlankNodeTerm issuer term =
+    case term of
+        BlankNode label ->
+            case Issuer.getExistingId label issuer of
+                Just canonId ->
+                    BlankNode (String.dropLeft 2 canonId)
+
+                Nothing ->
+                    term
+
+        _ ->
+            term
+
+
+buildIssuerMap : IdentifierIssuer -> Dict String String
+buildIssuerMap issuer =
+    Issuer.issuedOrder issuer
+        |> List.filterMap
+            (\oldId ->
+                Issuer.getExistingId oldId issuer
+                    |> Maybe.map (\newId -> ( oldId, newId ))
+            )
+        |> Dict.fromList
+
+
+
+-- HELPERS
+
+
+permutations : List a -> List (List a)
+permutations list =
+    case list of
+        [] ->
+            [ [] ]
+
+        _ ->
+            List.concatMap
+                (\item ->
+                    permutations (removeFirst item list)
+                        |> List.map (\rest -> item :: rest)
+                )
+                list
+
+
+removeFirst : a -> List a -> List a
+removeFirst target list =
+    case list of
+        [] ->
+            []
+
+        x :: xs ->
+            if x == target then
+                xs
+
+            else
+                x :: removeFirst target xs
