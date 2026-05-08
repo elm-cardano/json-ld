@@ -17,6 +17,8 @@ import V2.ClassifyValue as V2ClassifyValue
 import V2.Context as V2Context
 import V2.IdentifierIssuer as V2Issuer
 import V2.NQuadsParse as V2Parse
+import V3.NQuadsParse as V3Parse
+import V4.NQuadsParse as V4Parse
 
 
 suite : Test
@@ -30,6 +32,8 @@ suite =
         , v2NquadsParseTests
         , v2ExpandIriTests
         , v2IdentifierIssuerTests
+        , v3NquadsParseTests
+        , v4NquadsParseTests
         ]
 
 
@@ -557,3 +561,51 @@ v2IssueAllMappings ids issuer =
 
         id :: rest ->
             v2IssueAllMappings rest (Tuple.second (V2Issuer.getId id issuer))
+
+
+
+-- V3 / V4 CROSS-CHECKS (parsing only)
+
+
+v3NquadsParseTests : Test
+v3NquadsParseTests =
+    describe "V3 NQuads parse"
+        (List.map
+            (\( label, input ) ->
+                test label <|
+                    \_ ->
+                        let
+                            current : Result String JsonLd.Rdf.Dataset
+                            current =
+                                Parse.parse input
+
+                            v3 : Result String JsonLd.Rdf.Dataset
+                            v3 =
+                                V3Parse.parse input
+                        in
+                        v3 |> Expect.equal current
+            )
+            nquadsInputs
+        )
+
+
+v4NquadsParseTests : Test
+v4NquadsParseTests =
+    describe "V4 NQuads parse"
+        (List.map
+            (\( label, input ) ->
+                test label <|
+                    \_ ->
+                        let
+                            current : Result String JsonLd.Rdf.Dataset
+                            current =
+                                Parse.parse input
+
+                            v4 : Result String JsonLd.Rdf.Dataset
+                            v4 =
+                                V4Parse.parse input
+                        in
+                        v4 |> Expect.equal current
+            )
+            nquadsInputs
+        )

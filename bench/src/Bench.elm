@@ -51,6 +51,12 @@ module Bench exposing
     , v2_parse_10
     , v2_parse_100
     , v2_parse_long_literal
+    , v3_parse_10
+    , v3_parse_100
+    , v3_parse_long_literal
+    , v4_parse_10
+    , v4_parse_100
+    , v4_parse_long_literal
     )
 
 {-| Benchmark functions for json-ld hot paths.
@@ -98,6 +104,8 @@ import V2.ClassifyValue as V2ClassifyValue
 import V2.Context as V2Context
 import V2.IdentifierIssuer as V2Issuer
 import V2.NQuadsParse as V2Parse
+import V3.NQuadsParse as V3Parse
+import V4.NQuadsParse as V4Parse
 
 
 
@@ -750,3 +758,41 @@ v2IssueN ids issuer =
                     V2Issuer.getId id issuer
             in
             v2IssueN rest newIssuer
+
+
+
+-- NQUADS PARSING (V3 — delimiter-first bulk slicing)
+
+
+v3_parse_10 : () -> Result String JsonLd.Rdf.Dataset
+v3_parse_10 () =
+    V3Parse.parse nquads10
+
+
+v3_parse_100 : () -> Result String JsonLd.Rdf.Dataset
+v3_parse_100 () =
+    V3Parse.parse nquads100
+
+
+v3_parse_long_literal : () -> Result String JsonLd.Rdf.Dataset
+v3_parse_long_literal () =
+    V3Parse.parse nquadsLongLiteral
+
+
+
+-- NQUADS PARSING (V4 — elm/parser)
+
+
+v4_parse_10 : () -> Result String JsonLd.Rdf.Dataset
+v4_parse_10 () =
+    V4Parse.parse nquads10
+
+
+v4_parse_100 : () -> Result String JsonLd.Rdf.Dataset
+v4_parse_100 () =
+    V4Parse.parse nquads100
+
+
+v4_parse_long_literal : () -> Result String JsonLd.Rdf.Dataset
+v4_parse_long_literal () =
+    V4Parse.parse nquadsLongLiteral
