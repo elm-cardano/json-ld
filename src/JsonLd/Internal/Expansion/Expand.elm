@@ -4,6 +4,7 @@ import Dict exposing (Dict)
 import Json.Decode as Decode exposing (Value)
 import Json.Encode as Encode
 import JsonLd.Internal.Expansion.Context as Context exposing (ActiveContext, TermDefinition)
+import JsonLd.Internal.JsonValue exposing (JsonType(..), classifyValue)
 
 
 expand : ActiveContext -> Maybe String -> Value -> Result String Value
@@ -27,49 +28,6 @@ expand activeContext activeProperty element =
         ObjectValue dict ->
             expandObject activeContext activeProperty dict
 
-
-type JsonType
-    = NullValue
-    | StringValue String
-    | NumberValue Float
-    | BoolValue Bool
-    | ArrayValue (List Value)
-    | ObjectValue (Dict String Value)
-
-
-classifyValue : Value -> JsonType
-classifyValue value =
-    case Decode.decodeValue (Decode.null ()) value of
-        Ok () ->
-            NullValue
-
-        Err _ ->
-            case Decode.decodeValue Decode.string value of
-                Ok s ->
-                    StringValue s
-
-                Err _ ->
-                    case Decode.decodeValue Decode.bool value of
-                        Ok b ->
-                            BoolValue b
-
-                        Err _ ->
-                            case Decode.decodeValue Decode.float value of
-                                Ok n ->
-                                    NumberValue n
-
-                                Err _ ->
-                                    case Decode.decodeValue (Decode.list Decode.value) value of
-                                        Ok list ->
-                                            ArrayValue list
-
-                                        Err _ ->
-                                            case Decode.decodeValue (Decode.keyValuePairs Decode.value) value of
-                                                Ok pairs ->
-                                                    ObjectValue (Dict.fromList pairs)
-
-                                                Err _ ->
-                                                    NullValue
 
 
 
@@ -503,7 +461,53 @@ expandReverseProperty activeContext value =
 
 mergeExpandedSet : Value -> Dict String Value -> Dict String Value
 mergeExpandedSet expanded acc =
-    acc
+    case classifyValue expanded of
+        ArrayValue items ->
+            List.foldl
+                (\item a ->
+                    case classifyValue item of
+                        ObjectValue itemDict ->
+                            Dict.foldl
+                                (\k v d ->
+                                    let
+                                        existing =
+                                            Dict.get k d
+                                                |> Maybe.map valueToList
+                                                |> Maybe.withDefault []
+
+                                        new =
+                                            valueToList v
+                                    in
+                                    Dict.insert k (Encode.list identity (existing ++ new)) d
+                                )
+                                a
+                                itemDict
+
+                        _ ->
+                            a
+                )
+                acc
+                items
+
+        ObjectValue objDict ->
+            Dict.foldl
+                (\k v d ->
+                    let
+                        existing =
+                            Dict.get k d
+                                |> Maybe.map valueToList
+                                |> Maybe.withDefault []
+
+                        new =
+                            valueToList v
+                    in
+                    Dict.insert k (Encode.list identity (existing ++ new)) d
+                )
+                acc
+                objDict
+
+        _ ->
+            acc
 
 
 

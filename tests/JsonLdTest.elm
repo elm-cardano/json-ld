@@ -33,19 +33,9 @@ expansionTests =
                             , ( "name", Encode.string "Alice" )
                             ]
                 in
-                case JsonLd.expand input of
-                    Ok expanded ->
-                        let
-                            str =
-                                Encode.encode 0 expanded
-                        in
-                        (String.contains "http://schema.org/name" str
-                            && String.contains "Alice" str
-                        )
-                            |> Expect.equal True
-
-                    Err err ->
-                        Expect.fail err
+                JsonLd.expand input
+                    |> Result.map (Encode.encode 0)
+                    |> Expect.equal (Ok """{"http://schema.org/name":[{"@value":"Alice"}]}""")
         , test "expand with @id" <|
             \_ ->
                 let
@@ -55,19 +45,9 @@ expansionTests =
                             , ( "@type", Encode.string "http://schema.org/Thing" )
                             ]
                 in
-                case JsonLd.expand input of
-                    Ok expanded ->
-                        let
-                            str =
-                                Encode.encode 0 expanded
-                        in
-                        (String.contains "http://example.org/thing" str
-                            && String.contains "http://schema.org/Thing" str
-                        )
-                            |> Expect.equal True
-
-                    Err err ->
-                        Expect.fail err
+                JsonLd.expand input
+                    |> Result.map (Encode.encode 0)
+                    |> Expect.equal (Ok """{"@id":"http://example.org/thing","@type":["http://schema.org/Thing"]}""")
         , test "expand with @vocab" <|
             \_ ->
                 let
@@ -80,17 +60,9 @@ expansionTests =
                             , ( "name", Encode.string "Bob" )
                             ]
                 in
-                case JsonLd.expand input of
-                    Ok expanded ->
-                        let
-                            str =
-                                Encode.encode 0 expanded
-                        in
-                        String.contains "http://schema.org/name" str
-                            |> Expect.equal True
-
-                    Err err ->
-                        Expect.fail err
+                JsonLd.expand input
+                    |> Result.map (Encode.encode 0)
+                    |> Expect.equal (Ok """{"http://schema.org/name":[{"@value":"Bob"}]}""")
         , test "rejects remote context URLs" <|
             \_ ->
                 let
@@ -107,6 +79,122 @@ expansionTests =
                     Err err ->
                         String.contains "Remote context" err
                             |> Expect.equal True
+        , test "expand with @base" <|
+            \_ ->
+                let
+                    input =
+                        Encode.object
+                            [ ( "@context"
+                              , Encode.object
+                                    [ ( "@base", Encode.string "http://example.org/" ) ]
+                              )
+                            , ( "@id", Encode.string "thing" )
+                            ]
+                in
+                JsonLd.expand input
+                    |> Result.map (Encode.encode 0)
+                    |> Expect.equal (Ok """{"@id":"http://example.org/thing"}""")
+        , test "expand with @language in context" <|
+            \_ ->
+                let
+                    input =
+                        Encode.object
+                            [ ( "@context"
+                              , Encode.object
+                                    [ ( "@language", Encode.string "en" )
+                                    , ( "name", Encode.string "http://schema.org/name" )
+                                    ]
+                              )
+                            , ( "name", Encode.string "Alice" )
+                            ]
+                in
+                JsonLd.expand input
+                    |> Result.map (Encode.encode 0)
+                    |> Expect.equal (Ok """{"http://schema.org/name":[{"@value":"Alice","@language":"en"}]}""")
+        , test "expand with compact IRI" <|
+            \_ ->
+                let
+                    input =
+                        Encode.object
+                            [ ( "@context"
+                              , Encode.object
+                                    [ ( "foaf", Encode.string "http://xmlns.com/foaf/0.1/" ) ]
+                              )
+                            , ( "foaf:name"
+                              , Encode.list identity
+                                    [ Encode.object [ ( "@value", Encode.string "Alice" ) ] ]
+                              )
+                            ]
+                in
+                JsonLd.expand input
+                    |> Result.map (Encode.encode 0)
+                    |> Expect.equal (Ok """{"http://xmlns.com/foaf/0.1/name":[{"@value":"Alice"}]}""")
+        , test "expand with @set merges contents" <|
+            \_ ->
+                let
+                    input =
+                        Encode.object
+                            [ ( "@id", Encode.string "http://example.org/s" )
+                            , ( "http://example.org/p"
+                              , Encode.object
+                                    [ ( "@set"
+                                      , Encode.list identity
+                                            [ Encode.object [ ( "@value", Encode.string "a" ) ]
+                                            , Encode.object [ ( "@value", Encode.string "b" ) ]
+                                            ]
+                                      )
+                                    ]
+                              )
+                            ]
+                in
+                case JsonLd.expand input of
+                    Ok expanded ->
+                        let
+                            str =
+                                Encode.encode 0 expanded
+                        in
+                        (String.contains "\"a\"" str && String.contains "\"b\"" str)
+                            |> Expect.equal True
+
+                    Err err ->
+                        Expect.fail err
+        , test "null context resets active context" <|
+            \_ ->
+                let
+                    input =
+                        Encode.object
+                            [ ( "@context", Encode.null )
+                            , ( "@id", Encode.string "http://example.org/s" )
+                            ]
+                in
+                JsonLd.expand input
+                    |> Result.map (Encode.encode 0)
+                    |> Expect.equal (Ok """{"@id":"http://example.org/s"}""")
+        , test "context array processes sequentially" <|
+            \_ ->
+                let
+                    input =
+                        Encode.object
+                            [ ( "@context"
+                              , Encode.list identity
+                                    [ Encode.object [ ( "name", Encode.string "http://schema.org/name" ) ]
+                                    , Encode.object [ ( "@vocab", Encode.string "http://example.org/" ) ]
+                                    ]
+                              )
+                            , ( "name", Encode.string "Alice" )
+                            ]
+                in
+                case JsonLd.expand input of
+                    Ok expanded ->
+                        let
+                            str =
+                                Encode.encode 0 expanded
+                        in
+                        String.contains "http://schema.org/name" str
+                            |> Expect.equal True
+
+                    Err err ->
+                        Expect.fail err
         ]
 
 
@@ -127,13 +215,16 @@ toRdfTests =
                               )
                             ]
                 in
-                case JsonLd.toRdf input of
-                    Ok dataset ->
-                        List.length dataset
-                            |> Expect.equal 1
-
-                    Err err ->
-                        Expect.fail err
+                JsonLd.toRdf input
+                    |> Expect.equal
+                        (Ok
+                            [ { subject = Iri "http://example.org/s"
+                              , predicate = "http://example.org/p"
+                              , object = LiteralTerm { value = "hello", datatype = xsdString, language = Nothing }
+                              , graph = Nothing
+                              }
+                            ]
+                        )
         , test "object with @type" <|
             \_ ->
                 let
@@ -143,12 +234,109 @@ toRdfTests =
                             , ( "@type", Encode.list Encode.string [ "http://schema.org/Person" ] )
                             ]
                 in
+                JsonLd.toRdf input
+                    |> Expect.equal
+                        (Ok
+                            [ { subject = Iri "http://example.org/s"
+                              , predicate = rdfType
+                              , object = Iri "http://schema.org/Person"
+                              , graph = Nothing
+                              }
+                            ]
+                        )
+        , test "boolean value to RDF" <|
+            \_ ->
+                let
+                    input =
+                        Encode.object
+                            [ ( "@id", Encode.string "http://example.org/s" )
+                            , ( "http://example.org/active"
+                              , Encode.list identity
+                                    [ Encode.object [ ( "@value", Encode.bool True ) ] ]
+                              )
+                            ]
+                in
+                JsonLd.toRdf input
+                    |> Expect.equal
+                        (Ok
+                            [ { subject = Iri "http://example.org/s"
+                              , predicate = "http://example.org/active"
+                              , object = LiteralTerm { value = "true", datatype = "http://www.w3.org/2001/XMLSchema#boolean", language = Nothing }
+                              , graph = Nothing
+                              }
+                            ]
+                        )
+        , test "integer value to RDF" <|
+            \_ ->
+                let
+                    input =
+                        Encode.object
+                            [ ( "@id", Encode.string "http://example.org/s" )
+                            , ( "http://example.org/age"
+                              , Encode.list identity
+                                    [ Encode.object [ ( "@value", Encode.int 42 ) ] ]
+                              )
+                            ]
+                in
+                JsonLd.toRdf input
+                    |> Expect.equal
+                        (Ok
+                            [ { subject = Iri "http://example.org/s"
+                              , predicate = "http://example.org/age"
+                              , object = LiteralTerm { value = "42", datatype = "http://www.w3.org/2001/XMLSchema#integer", language = Nothing }
+                              , graph = Nothing
+                              }
+                            ]
+                        )
+        , test "language-tagged value to RDF" <|
+            \_ ->
+                let
+                    input =
+                        Encode.object
+                            [ ( "@id", Encode.string "http://example.org/s" )
+                            , ( "http://example.org/name"
+                              , Encode.list identity
+                                    [ Encode.object
+                                        [ ( "@value", Encode.string "bonjour" )
+                                        , ( "@language", Encode.string "fr" )
+                                        ]
+                                    ]
+                              )
+                            ]
+                in
+                JsonLd.toRdf input
+                    |> Expect.equal
+                        (Ok
+                            [ { subject = Iri "http://example.org/s"
+                              , predicate = "http://example.org/name"
+                              , object = LiteralTerm { value = "bonjour", datatype = rdfLangString, language = Just "fr" }
+                              , graph = Nothing
+                              }
+                            ]
+                        )
+        , test "blank node generation" <|
+            \_ ->
+                let
+                    input =
+                        Encode.object
+                            [ ( "http://example.org/p"
+                              , Encode.list identity
+                                    [ Encode.object
+                                        [ ( "@value", Encode.string "hello" ) ]
+                                    ]
+                              )
+                            ]
+                in
                 case JsonLd.toRdf input of
                     Ok dataset ->
                         case dataset of
                             [ quad ] ->
-                                (quad.predicate == rdfType && quad.object == Iri "http://schema.org/Person")
-                                    |> Expect.equal True
+                                case quad.subject of
+                                    BlankNode _ ->
+                                        Expect.pass
+
+                                    _ ->
+                                        Expect.fail "Expected blank node subject"
 
                             _ ->
                                 Expect.fail ("Expected 1 quad, got " ++ String.fromInt (List.length dataset))
@@ -179,6 +367,26 @@ endToEndTests =
                     Ok nquads ->
                         nquads
                             |> Expect.equal "<http://example.org/s> <http://example.org/p> \"hello\" .\n"
+
+                    Err err ->
+                        Expect.fail err
+        , test "JSON-LD with context to canonical N-Quads" <|
+            \_ ->
+                let
+                    input =
+                        Encode.object
+                            [ ( "@context"
+                              , Encode.object
+                                    [ ( "name", Encode.string "http://schema.org/name" ) ]
+                              )
+                            , ( "@id", Encode.string "http://example.org/alice" )
+                            , ( "name", Encode.string "Alice" )
+                            ]
+                in
+                case JsonLd.toCanonicalNQuads input of
+                    Ok nquads ->
+                        nquads
+                            |> Expect.equal "<http://example.org/alice> <http://schema.org/name> \"Alice\" .\n"
 
                     Err err ->
                         Expect.fail err

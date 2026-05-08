@@ -290,22 +290,10 @@ hashNDegreeQuads state blankNodeId issuer =
             List.foldl
                 (\( relatedHash, blankNodeList ) ( accData, accIssuer ) ->
                     let
-                        dataWithHash =
-                            accData ++ relatedHash
-
-                        chosenPath =
-                            ""
-
-                        chosenIssuer =
-                            accIssuer
-
                         permResults =
                             tryPermutations state blankNodeList accIssuer
-
-                        newData =
-                            dataWithHash ++ permResults.path
                     in
-                    ( newData, permResults.issuer )
+                    ( accData ++ relatedHash ++ permResults.path, permResults.issuer )
                 )
                 ( "", issuer )
                 sortedHashes
@@ -346,9 +334,6 @@ tryPermutations state blankNodeList issuer =
 tryPermutation : State -> List String -> IdentifierIssuer -> PermResult
 tryPermutation state perm issuer =
     let
-        tempIssuer =
-            Issuer.copy issuer
-
         ( path, resultIssuer, skipRest ) =
             List.foldl
                 (\relatedBn ( accPath, accIssuer, skip ) ->
@@ -358,19 +343,12 @@ tryPermutation state perm issuer =
                     else
                         let
                             ( canonId, issuerAfterRelated ) =
-                                if Issuer.hasId relatedBn accIssuer then
-                                    Issuer.getId relatedBn accIssuer
-
-                                else
-                                    Issuer.getId relatedBn accIssuer
+                                Issuer.getId relatedBn accIssuer
 
                             newPath =
                                 accPath ++ canonId
-
-                            usesCanon =
-                                Issuer.hasId relatedBn issuer
                         in
-                        if usesCanon then
+                        if Issuer.hasId relatedBn issuer then
                             ( newPath, issuerAfterRelated, False )
 
                         else
@@ -383,7 +361,7 @@ tryPermutation state perm issuer =
                             , False
                             )
                 )
-                ( "", tempIssuer, False )
+                ( "", issuer, False )
                 perm
     in
     { path = path, issuer = resultIssuer }

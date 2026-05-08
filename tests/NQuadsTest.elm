@@ -12,7 +12,19 @@ suite =
         [ serializationTests
         , parsingTests
         , roundTripTests
+        , negativeTests
+        , unicodeTests
         ]
+
+
+expectErr : Result String a -> Expect.Expectation
+expectErr result =
+    case result of
+        Err _ ->
+            Expect.pass
+
+        Ok _ ->
+            Expect.fail "Expected an error"
 
 
 serializationTests : Test
@@ -299,4 +311,76 @@ roundTripTests =
                 in
                 NQuads.parse serialized
                     |> Expect.equal (Ok original)
+        ]
+
+
+negativeTests : Test
+negativeTests =
+    describe "Negative parsing"
+        [ test "rejects missing dot" <|
+            \_ ->
+                NQuads.parse "<http://example.org/s> <http://example.org/p> <http://example.org/o>\n"
+                    |> expectErr
+        , test "rejects unterminated IRI" <|
+            \_ ->
+                NQuads.parse "<http://example.org/s <http://example.org/p> <http://example.org/o> .\n"
+                    |> expectErr
+        , test "rejects unterminated literal" <|
+            \_ ->
+                NQuads.parse "<http://example.org/s> <http://example.org/p> \"hello .\n"
+                    |> expectErr
+        , test "rejects empty blank node label" <|
+            \_ ->
+                NQuads.parse "_: <http://example.org/p> <http://example.org/o> .\n"
+                    |> expectErr
+        , test "rejects literal as subject" <|
+            \_ ->
+                NQuads.parse "\"hello\" <http://example.org/p> <http://example.org/o> .\n"
+                    |> expectErr
+        , test "rejects blank node as predicate" <|
+            \_ ->
+                NQuads.parse "<http://example.org/s> _:b0 <http://example.org/o> .\n"
+                    |> expectErr
+        ]
+
+
+unicodeTests : Test
+unicodeTests =
+    describe "Unicode escapes"
+        [ test "parse \\uXXXX in literal" <|
+            \_ ->
+                NQuads.parse "<http://example.org/s> <http://example.org/p> \"caf\\u00E9\" .\n"
+                    |> Expect.equal
+                        (Ok
+                            [ { subject = Iri "http://example.org/s"
+                              , predicate = "http://example.org/p"
+                              , object = LiteralTerm { value = "caf\u{00E9}", datatype = xsdString, language = Nothing }
+                              , graph = Nothing
+                              }
+                            ]
+                        )
+        , test "parse \\UXXXXXXXX in literal" <|
+            \_ ->
+                NQuads.parse "<http://example.org/s> <http://example.org/p> \"\\U0001F600\" .\n"
+                    |> Expect.equal
+                        (Ok
+                            [ { subject = Iri "http://example.org/s"
+                              , predicate = "http://example.org/p"
+                              , object = LiteralTerm { value = "\u{1F600}", datatype = xsdString, language = Nothing }
+                              , graph = Nothing
+                              }
+                            ]
+                        )
+        , test "parse \\uXXXX in IRI" <|
+            \_ ->
+                NQuads.parse "<http://example.org/\\u0073> <http://example.org/p> <http://example.org/o> .\n"
+                    |> Expect.equal
+                        (Ok
+                            [ { subject = Iri "http://example.org/s"
+                              , predicate = "http://example.org/p"
+                              , object = Iri "http://example.org/o"
+                              , graph = Nothing
+                              }
+                            ]
+                        )
         ]

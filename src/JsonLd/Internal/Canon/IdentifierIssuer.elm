@@ -4,7 +4,6 @@ module JsonLd.Internal.Canon.IdentifierIssuer exposing
     , getId
     , hasId
     , getExistingId
-    , copy
     , issuedOrder
     )
 
@@ -59,16 +58,6 @@ hasId existingId (IdentifierIssuer state) =
 getExistingId : String -> IdentifierIssuer -> Maybe String
 getExistingId existingId (IdentifierIssuer state) =
     Dict.get existingId state.issued
-
-
-copy : IdentifierIssuer -> IdentifierIssuer
-copy (IdentifierIssuer state) =
-    IdentifierIssuer
-        { prefix = state.prefix
-        , counter = state.counter
-        , issued = state.issued
-        , order = state.order
-        }
 
 
 issuedOrder : IdentifierIssuer -> List String

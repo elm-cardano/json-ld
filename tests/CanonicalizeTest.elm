@@ -91,9 +91,13 @@ blankNodeTests =
                     result =
                         Canonicalize.canonicalize dataset
                 in
-                -- Both get _:c14nN labels; output is sorted
-                String.contains "_:c14n" result
-                    |> Expect.equal True
+                result
+                    |> Expect.equal
+                        (String.concat
+                            [ "_:c14n0 <http://example.org/p> \"B\" .\n"
+                            , "_:c14n1 <http://example.org/p> \"A\" .\n"
+                            ]
+                        )
         , test "canonicalizeToMap returns identifier mapping" <|
             \_ ->
                 let
@@ -122,81 +126,64 @@ w3cTests =
                     |> Expect.equal (Ok "")
         , test "test002 - single triple, no blank nodes" <|
             \_ ->
-                let
-                    input =
-                        "<http://example.org/test#example1> <http://example.org/vocab#p> <http://example.org/test#example2> .\n"
-
-                    expected =
-                        "<http://example.org/test#example1> <http://example.org/vocab#p> <http://example.org/test#example2> .\n"
-                in
-                parseAndCanonicalize input
-                    |> Expect.equal (Ok expected)
+                parseAndCanonicalize "<http://example.org/test#example1> <http://example.org/vocab#p> <http://example.org/test#example2> .\n"
+                    |> Expect.equal (Ok "<http://example.org/test#example1> <http://example.org/vocab#p> <http://example.org/test#example2> .\n")
         , test "test003 - single blank node" <|
             \_ ->
-                let
-                    input =
-                        "_:e0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/vocab#Foo> .\n"
-
-                    expected =
-                        "_:c14n0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/vocab#Foo> .\n"
-                in
-                parseAndCanonicalize input
-                    |> Expect.equal (Ok expected)
+                parseAndCanonicalize "_:e0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/vocab#Foo> .\n"
+                    |> Expect.equal (Ok "_:c14n0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/vocab#Foo> .\n")
         , test "test004 - single blank node, two properties" <|
             \_ ->
-                let
-                    input =
-                        "_:e0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/vocab#Foo> .\n_:e0 <http://example.org/vocab#embed> <http://example.org/test#example> .\n"
-
-                    expected =
-                        "_:c14n0 <http://example.org/vocab#embed> <http://example.org/test#example> .\n_:c14n0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/vocab#Foo> .\n"
-                in
-                parseAndCanonicalize input
-                    |> Expect.equal (Ok expected)
+                parseAndCanonicalize "_:e0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/vocab#Foo> .\n_:e0 <http://example.org/vocab#embed> <http://example.org/test#example> .\n"
+                    |> Expect.equal (Ok "_:c14n0 <http://example.org/vocab#embed> <http://example.org/test#example> .\n_:c14n0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/vocab#Foo> .\n")
         , test "test005 - embedded blank node" <|
             \_ ->
-                let
-                    input =
-                        "<http://example.org/test#example> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/vocab#Foo> .\n<http://example.org/test#example> <http://example.org/vocab#embed> _:e0 .\n_:e0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/vocab#Bar> .\n"
-
-                    expected =
-                        "<http://example.org/test#example> <http://example.org/vocab#embed> _:c14n0 .\n<http://example.org/test#example> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/vocab#Foo> .\n_:c14n0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/vocab#Bar> .\n"
-                in
-                parseAndCanonicalize input
-                    |> Expect.equal (Ok expected)
+                parseAndCanonicalize "<http://example.org/test#example> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/vocab#Foo> .\n<http://example.org/test#example> <http://example.org/vocab#embed> _:e0 .\n_:e0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/vocab#Bar> .\n"
+                    |> Expect.equal (Ok "<http://example.org/test#example> <http://example.org/vocab#embed> _:c14n0 .\n<http://example.org/test#example> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/vocab#Foo> .\n_:c14n0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/vocab#Bar> .\n")
         , test "test006 - multiple types, no blank nodes" <|
             \_ ->
-                let
-                    input =
-                        "<http://example.org/test#example> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/vocab#Foo> .\n<http://example.org/test#example> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/vocab#Bar> .\n"
-
-                    expected =
-                        "<http://example.org/test#example> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/vocab#Bar> .\n<http://example.org/test#example> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/vocab#Foo> .\n"
-                in
-                parseAndCanonicalize input
-                    |> Expect.equal (Ok expected)
+                parseAndCanonicalize "<http://example.org/test#example> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/vocab#Foo> .\n<http://example.org/test#example> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/vocab#Bar> .\n"
+                    |> Expect.equal (Ok "<http://example.org/test#example> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/vocab#Bar> .\n<http://example.org/test#example> <http://www.w3.org/1999/02/22-rdf-syntax-ns#type> <http://example.org/vocab#Foo> .\n")
         , test "test008 - multiple triples, sorted" <|
             \_ ->
-                let
-                    input =
-                        "<http://example.org/test#library> <http://example.org/vocab#contains> <http://example.org/test#book> .\n<http://example.org/test#book> <http://example.org/vocab#contains> <http://example.org/test#chapter> .\n<http://example.org/test#book> <http://purl.org/dc/elements/1.1/contributor> \"Writer\" .\n<http://example.org/test#book> <http://purl.org/dc/elements/1.1/title> \"My Book\" .\n<http://example.org/test#chapter> <http://purl.org/dc/elements/1.1/description> \"Fun\" .\n<http://example.org/test#chapter> <http://purl.org/dc/elements/1.1/title> \"Chapter One\" .\n"
-
-                    expected =
-                        "<http://example.org/test#book> <http://example.org/vocab#contains> <http://example.org/test#chapter> .\n<http://example.org/test#book> <http://purl.org/dc/elements/1.1/contributor> \"Writer\" .\n<http://example.org/test#book> <http://purl.org/dc/elements/1.1/title> \"My Book\" .\n<http://example.org/test#chapter> <http://purl.org/dc/elements/1.1/description> \"Fun\" .\n<http://example.org/test#chapter> <http://purl.org/dc/elements/1.1/title> \"Chapter One\" .\n<http://example.org/test#library> <http://example.org/vocab#contains> <http://example.org/test#book> .\n"
-                in
-                parseAndCanonicalize input
-                    |> Expect.equal (Ok expected)
+                parseAndCanonicalize "<http://example.org/test#library> <http://example.org/vocab#contains> <http://example.org/test#book> .\n<http://example.org/test#book> <http://example.org/vocab#contains> <http://example.org/test#chapter> .\n<http://example.org/test#book> <http://purl.org/dc/elements/1.1/contributor> \"Writer\" .\n<http://example.org/test#book> <http://purl.org/dc/elements/1.1/title> \"My Book\" .\n<http://example.org/test#chapter> <http://purl.org/dc/elements/1.1/description> \"Fun\" .\n<http://example.org/test#chapter> <http://purl.org/dc/elements/1.1/title> \"Chapter One\" .\n"
+                    |> Expect.equal (Ok "<http://example.org/test#book> <http://example.org/vocab#contains> <http://example.org/test#chapter> .\n<http://example.org/test#book> <http://purl.org/dc/elements/1.1/contributor> \"Writer\" .\n<http://example.org/test#book> <http://purl.org/dc/elements/1.1/title> \"My Book\" .\n<http://example.org/test#chapter> <http://purl.org/dc/elements/1.1/description> \"Fun\" .\n<http://example.org/test#chapter> <http://purl.org/dc/elements/1.1/title> \"Chapter One\" .\n<http://example.org/test#library> <http://example.org/vocab#contains> <http://example.org/test#book> .\n")
+        , test "test009 - larger dataset, no blank nodes, sorted" <|
+            \_ ->
+                parseAndCanonicalize "<http://example.org/test#chapter> <http://purl.org/dc/elements/1.1/description> \"Fun\" .\n<http://example.org/test#chapter> <http://purl.org/dc/elements/1.1/title> \"Chapter One\" .\n<http://example.org/test#jane> <http://example.org/vocab#authored> <http://example.org/test#chapter> .\n<http://example.org/test#jane> <http://xmlns.com/foaf/0.1/name> \"Jane\" .\n<http://example.org/test#john> <http://xmlns.com/foaf/0.1/name> \"John\" .\n<http://example.org/test#library> <http://example.org/vocab#contains> <http://example.org/test#book> .\n<http://example.org/test#book> <http://example.org/vocab#contains> <http://example.org/test#chapter> .\n<http://example.org/test#book> <http://purl.org/dc/elements/1.1/contributor> \"Writer\" .\n<http://example.org/test#book> <http://purl.org/dc/elements/1.1/title> \"My Book\" .\n"
+                    |> Expect.equal (Ok "<http://example.org/test#book> <http://example.org/vocab#contains> <http://example.org/test#chapter> .\n<http://example.org/test#book> <http://purl.org/dc/elements/1.1/contributor> \"Writer\" .\n<http://example.org/test#book> <http://purl.org/dc/elements/1.1/title> \"My Book\" .\n<http://example.org/test#chapter> <http://purl.org/dc/elements/1.1/description> \"Fun\" .\n<http://example.org/test#chapter> <http://purl.org/dc/elements/1.1/title> \"Chapter One\" .\n<http://example.org/test#jane> <http://example.org/vocab#authored> <http://example.org/test#chapter> .\n<http://example.org/test#jane> <http://xmlns.com/foaf/0.1/name> \"Jane\" .\n<http://example.org/test#john> <http://xmlns.com/foaf/0.1/name> \"John\" .\n<http://example.org/test#library> <http://example.org/vocab#contains> <http://example.org/test#book> .\n")
+        , test "test010 - typed literal (dateTime)" <|
+            \_ ->
+                parseAndCanonicalize "<http://example.org/test#example> <http://example.org/vocab#validFrom> \"2011-01-25T00:00:00+00:00\"^^<http://www.w3.org/2001/XMLSchema#dateTime> .\n"
+                    |> Expect.equal (Ok "<http://example.org/test#example> <http://example.org/vocab#validFrom> \"2011-01-25T00:00:00+00:00\"^^<http://www.w3.org/2001/XMLSchema#dateTime> .\n")
+        , test "test014 - typed literals (boolean, double, integer)" <|
+            \_ ->
+                parseAndCanonicalize "<http://example.org/test> <http://example.org/vocab#bool> \"true\"^^<http://www.w3.org/2001/XMLSchema#boolean> .\n<http://example.org/test> <http://example.org/vocab#double> \"1.23E0\"^^<http://www.w3.org/2001/XMLSchema#double> .\n<http://example.org/test> <http://example.org/vocab#int> \"123\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n"
+                    |> Expect.equal (Ok "<http://example.org/test> <http://example.org/vocab#bool> \"true\"^^<http://www.w3.org/2001/XMLSchema#boolean> .\n<http://example.org/test> <http://example.org/vocab#double> \"1.23E0\"^^<http://www.w3.org/2001/XMLSchema#double> .\n<http://example.org/test> <http://example.org/vocab#int> \"123\"^^<http://www.w3.org/2001/XMLSchema#integer> .\n")
+        , test "test016 - single blank node shared across predicates" <|
+            \_ ->
+                parseAndCanonicalize "<http://example.org/test> <http://example.org/vocab#A> _:e0 .\n<http://example.org/test> <http://example.org/vocab#B> _:e0 .\n<http://example.org/test> <http://example.org/vocab#embed> _:e0 .\n"
+                    |> Expect.equal (Ok "<http://example.org/test> <http://example.org/vocab#A> _:c14n0 .\n<http://example.org/test> <http://example.org/vocab#B> _:c14n0 .\n<http://example.org/test> <http://example.org/vocab#embed> _:c14n0 .\n")
+        , test "test018 - self-referencing blank node" <|
+            \_ ->
+                parseAndCanonicalize "_:e0 <http://example.org/vocab#self> _:e0 .\n"
+                    |> Expect.equal (Ok "_:c14n0 <http://example.org/vocab#self> _:c14n0 .\n")
         , test "test020 - diamond blank nodes" <|
             \_ ->
-                let
-                    input =
-                        "<http://example.org/vocab#test> <http://example.org/vocab#A> _:e0 .\n<http://example.org/vocab#test> <http://example.org/vocab#B> _:e1 .\n_:e0 <http://example.org/vocab#next> _:e2 .\n_:e1 <http://example.org/vocab#next> _:e2 .\n"
-
-                    expected =
-                        "<http://example.org/vocab#test> <http://example.org/vocab#A> _:c14n2 .\n<http://example.org/vocab#test> <http://example.org/vocab#B> _:c14n0 .\n_:c14n0 <http://example.org/vocab#next> _:c14n1 .\n_:c14n2 <http://example.org/vocab#next> _:c14n1 .\n"
-                in
-                parseAndCanonicalize input
-                    |> Expect.equal (Ok expected)
+                parseAndCanonicalize "<http://example.org/vocab#test> <http://example.org/vocab#A> _:e0 .\n<http://example.org/vocab#test> <http://example.org/vocab#B> _:e1 .\n_:e0 <http://example.org/vocab#next> _:e2 .\n_:e1 <http://example.org/vocab#next> _:e2 .\n"
+                    |> Expect.equal (Ok "<http://example.org/vocab#test> <http://example.org/vocab#A> _:c14n2 .\n<http://example.org/vocab#test> <http://example.org/vocab#B> _:c14n0 .\n_:c14n0 <http://example.org/vocab#next> _:c14n1 .\n_:c14n2 <http://example.org/vocab#next> _:c14n1 .\n")
+        , test "test028 - 3-node cycle" <|
+            \_ ->
+                parseAndCanonicalize "_:e2 <http://example.org/vocab#next> _:e0 .\n_:e2 <http://example.org/vocab#prev> _:e1 .\n_:e1 <http://example.org/vocab#next> _:e2 .\n_:e1 <http://example.org/vocab#prev> _:e0 .\n_:e0 <http://example.org/vocab#next> _:e1 .\n_:e0 <http://example.org/vocab#prev> _:e2 .\n"
+                    |> Expect.equal (Ok "_:c14n0 <http://example.org/vocab#next> _:c14n2 .\n_:c14n0 <http://example.org/vocab#prev> _:c14n1 .\n_:c14n1 <http://example.org/vocab#next> _:c14n0 .\n_:c14n1 <http://example.org/vocab#prev> _:c14n2 .\n_:c14n2 <http://example.org/vocab#next> _:c14n1 .\n_:c14n2 <http://example.org/vocab#prev> _:c14n0 .\n")
+        , test "test053 - two RDF lists (blank node chains)" <|
+            \_ ->
+                parseAndCanonicalize "_:e1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"1\" .\n_:e1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:e2 .\n_:e2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"2\" .\n_:e2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:e3 .\n_:e3 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"3\" .\n_:e3 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .\n_:e0 <http://example.org/test#property1> _:e1 .\n_:e4 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"4\" .\n_:e4 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:e5 .\n_:e5 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"5\" .\n_:e5 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:e6 .\n_:e6 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"6\" .\n_:e6 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .\n_:e0 <http://example.org/test#property2> _:e4 .\n"
+                    |> Expect.equal (Ok "_:c14n0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"3\" .\n_:c14n0 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .\n_:c14n1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"6\" .\n_:c14n1 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> <http://www.w3.org/1999/02/22-rdf-syntax-ns#nil> .\n_:c14n2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"1\" .\n_:c14n2 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:c14n5 .\n_:c14n3 <http://example.org/test#property1> _:c14n2 .\n_:c14n3 <http://example.org/test#property2> _:c14n6 .\n_:c14n4 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"5\" .\n_:c14n4 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:c14n1 .\n_:c14n5 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"2\" .\n_:c14n5 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:c14n0 .\n_:c14n6 <http://www.w3.org/1999/02/22-rdf-syntax-ns#first> \"4\" .\n_:c14n6 <http://www.w3.org/1999/02/22-rdf-syntax-ns#rest> _:c14n4 .\n")
+        , test "test057 - named graph with blank nodes" <|
+            \_ ->
+                parseAndCanonicalize "_:b1 <http://xmlns.com/foaf/0.1/homepage> <http://manu.sporny.org/> _:g .\n_:b1 <http://xmlns.com/foaf/0.1/name> \"Manu Sporny\" _:g .\n"
+                    |> Expect.equal (Ok "_:c14n1 <http://xmlns.com/foaf/0.1/homepage> <http://manu.sporny.org/> _:c14n0 .\n_:c14n1 <http://xmlns.com/foaf/0.1/name> \"Manu Sporny\" _:c14n0 .\n")
         ]
 
 

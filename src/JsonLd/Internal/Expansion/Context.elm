@@ -437,12 +437,6 @@ isKeyword value =
 
 isPrefixCandidate : String -> Bool
 isPrefixCandidate term =
-    String.contains ":" term
-        || isAbsoluteIri term
-        |> not
-        |> not
+    not (String.contains ":" term || String.contains "/" term || String.contains "?" term)
 
 
-isAbsoluteIri : String -> Bool
-isAbsoluteIri value =
-    String.contains "://" value || String.contains ":" value
