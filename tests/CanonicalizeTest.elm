@@ -4,8 +4,8 @@ import Dict
 import Expect
 import JsonLd.Canonicalize as Canonicalize
 import JsonLd.NQuads as NQuads
-import JsonLd.Rdf exposing (..)
-import Test exposing (..)
+import JsonLd.Rdf exposing (Term(..), xsdString)
+import Test exposing (Test, describe, test)
 
 
 suite : Test

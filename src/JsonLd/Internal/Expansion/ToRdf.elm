@@ -3,7 +3,7 @@ module JsonLd.Internal.Expansion.ToRdf exposing (toRdf)
 import Dict exposing (Dict)
 import Json.Decode as Decode exposing (Value)
 import JsonLd.Internal.JsonValue exposing (JsonType(..), classifyValue)
-import JsonLd.Rdf exposing (..)
+import JsonLd.Rdf exposing (Dataset, Quad, Term(..), rdfFirst, rdfLangString, rdfNil, rdfRest, rdfType, xsdString)
 
 
 type alias BlankNodeState =
@@ -102,9 +102,9 @@ processGraphValue graphVal graphLabel state =
 
 processProperties : Term -> Dict String Value -> Maybe Term -> BlankNodeState -> ( List Quad, BlankNodeState )
 processProperties subject dict graphName state =
-    Dict.toList dict
-        |> List.foldl
-            (\( property, values ) ( acc, st ) ->
+    dict
+        |> Dict.foldl
+            (\property values ( acc, st ) ->
                 if property == "@id" || property == "@context" || property == "@graph" then
                     ( acc, st )
 
@@ -173,9 +173,9 @@ processReverseProperty : Term -> Value -> Maybe Term -> BlankNodeState -> ( List
 processReverseProperty subject reverseVal graphName state =
     case classifyValue reverseVal of
         ObjectValue reverseDict ->
-            Dict.toList reverseDict
-                |> List.foldl
-                    (\( property, values ) ( acc, st ) ->
+            reverseDict
+                |> Dict.foldl
+                    (\property values ( acc, st ) ->
                         let
                             ( quads, newSt ) =
                                 processReverseValues subject property values graphName st
@@ -500,5 +500,3 @@ formatDouble n =
 
     else
         str ++ ".0"
-
-

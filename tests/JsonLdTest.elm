@@ -1,12 +1,10 @@
 module JsonLdTest exposing (suite)
 
 import Expect
-import Json.Decode as Decode
 import Json.Encode as Encode
 import JsonLd
-import JsonLd.NQuads as NQuads
-import JsonLd.Rdf exposing (..)
-import Test exposing (..)
+import JsonLd.Rdf exposing (Term(..), rdfLangString, rdfType, xsdString)
+import Test exposing (Test, describe, test)
 
 
 suite : Test

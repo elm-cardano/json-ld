@@ -1,9 +1,9 @@
-module JsonLd.Internal.Canon.Algorithm exposing (canonicalize, CanonicalizationResult)
+module JsonLd.Internal.Canon.Algorithm exposing (CanonicalizationResult, canonicalize)
 
 import Dict exposing (Dict)
 import JsonLd.Internal.Canon.IdentifierIssuer as Issuer exposing (IdentifierIssuer)
 import JsonLd.Internal.NQuads.Serialize as Serialize
-import JsonLd.Rdf exposing (..)
+import JsonLd.Rdf exposing (Dataset, Quad, Term(..))
 
 
 type alias CanonicalizationResult =
@@ -334,7 +334,7 @@ tryPermutations state blankNodeList issuer =
 tryPermutation : State -> List String -> IdentifierIssuer -> PermResult
 tryPermutation state perm issuer =
     let
-        ( path, resultIssuer, skipRest ) =
+        ( path, resultIssuer, _ ) =
             List.foldl
                 (\relatedBn ( accPath, accIssuer, skip ) ->
                     if skip then

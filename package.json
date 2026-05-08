@@ -2,11 +2,13 @@
     "private": true,
     "devDependencies": {
         "elm": "0.19.1-6",
-        "elm-test": "0.19.1-revision17",
-        "elm-format": "0.8.8"
+        "elm-format": "0.8.8",
+        "elm-review": "^2.13.5",
+        "elm-test": "0.19.1-revision17"
     },
     "scripts": {
         "test": "elm-test",
+        "review": "elm-review",
         "format:check": "elm-format --validate src/ tests/",
         "format": "elm-format --yes src/ tests/"
     },

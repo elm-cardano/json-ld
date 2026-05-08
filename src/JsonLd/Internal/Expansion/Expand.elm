@@ -30,7 +30,6 @@ expand activeContext activeProperty element =
 
 
 
-
 -- SCALAR EXPANSION
 
 
@@ -262,99 +261,102 @@ expandNodeObject activeContext activeProperty dict =
                     |> Result.andThen
                         (\acc ->
                             let
-                                value =
-                                    Dict.get key dict |> Maybe.withDefault Encode.null
-
                                 expandedKey =
                                     Context.expandIri activeContext key { vocab = True, documentRelative = False }
                             in
                             if expandedKey == "@context" then
                                 Ok acc
 
-                            else if expandedKey == "@id" then
-                                case Decode.decodeValue Decode.string value of
-                                    Ok idStr ->
-                                        let
-                                            expandedId =
-                                                Context.expandIri activeContext idStr { vocab = False, documentRelative = True }
-                                        in
-                                        Ok (Dict.insert "@id" (Encode.string expandedId) acc)
-
-                                    Err _ ->
-                                        Ok acc
-
-                            else if expandedKey == "@type" then
-                                expandTypeValue activeContext value
-                                    |> Result.map (\typeVal -> Dict.insert "@type" typeVal acc)
-
-                            else if expandedKey == "@graph" then
-                                expand activeContext (Just "@graph") value
-                                    |> Result.map
-                                        (\expanded ->
-                                            let
-                                                asArray =
-                                                    ensureArray expanded
-                                            in
-                                            Dict.insert "@graph" asArray acc
-                                        )
-
-                            else if expandedKey == "@reverse" then
-                                expandReverseProperty activeContext value
-                                    |> Result.map
-                                        (\reverseVal ->
-                                            Dict.insert "@reverse" reverseVal acc
-                                        )
-
-                            else if expandedKey == "@list" then
-                                expand activeContext activeProperty value
-                                    |> Result.map
-                                        (\expanded ->
-                                            Dict.insert "@list" (ensureArray expanded) acc
-                                        )
-
-                            else if expandedKey == "@set" then
-                                expand activeContext activeProperty value
-                                    |> Result.map
-                                        (\expanded ->
-                                            Dict.insert "@set" (ensureArray expanded) acc
-                                        )
-
-                            else if String.startsWith "@" expandedKey then
-                                Ok acc
-
-                            else if expandedKey == "" then
-                                Ok acc
-
                             else
-                                expandProperty activeContext key value
-                                    |> Result.map
-                                        (\expandedValues ->
-                                            case expandedValues of
-                                                [] ->
-                                                    acc
+                                let
+                                    value =
+                                        Dict.get key dict |> Maybe.withDefault Encode.null
+                                in
+                                if expandedKey == "@id" then
+                                    case Decode.decodeValue Decode.string value of
+                                        Ok idStr ->
+                                            let
+                                                expandedId =
+                                                    Context.expandIri activeContext idStr { vocab = False, documentRelative = True }
+                                            in
+                                            Ok (Dict.insert "@id" (Encode.string expandedId) acc)
 
-                                                _ ->
-                                                    let
-                                                        existing =
-                                                            Dict.get expandedKey acc
-                                                                |> Maybe.map valueToList
-                                                                |> Maybe.withDefault []
+                                        Err _ ->
+                                            Ok acc
 
-                                                        containerMapping =
-                                                            Context.getTermDefinition key activeContext
-                                                                |> Maybe.map .containerMapping
-                                                                |> Maybe.withDefault []
-                                                    in
-                                                    if List.member "@list" containerMapping then
-                                                        Dict.insert expandedKey
-                                                            (Encode.object [ ( "@list", Encode.list identity expandedValues ) ])
-                                                            acc
+                                else if expandedKey == "@type" then
+                                    expandTypeValue activeContext value
+                                        |> Result.map (\typeVal -> Dict.insert "@type" typeVal acc)
 
-                                                    else
-                                                        Dict.insert expandedKey
-                                                            (Encode.list identity (existing ++ expandedValues))
-                                                            acc
-                                        )
+                                else if expandedKey == "@graph" then
+                                    expand activeContext (Just "@graph") value
+                                        |> Result.map
+                                            (\expanded ->
+                                                let
+                                                    asArray =
+                                                        ensureArray expanded
+                                                in
+                                                Dict.insert "@graph" asArray acc
+                                            )
+
+                                else if expandedKey == "@reverse" then
+                                    expandReverseProperty activeContext value
+                                        |> Result.map
+                                            (\reverseVal ->
+                                                Dict.insert "@reverse" reverseVal acc
+                                            )
+
+                                else if expandedKey == "@list" then
+                                    expand activeContext activeProperty value
+                                        |> Result.map
+                                            (\expanded ->
+                                                Dict.insert "@list" (ensureArray expanded) acc
+                                            )
+
+                                else if expandedKey == "@set" then
+                                    expand activeContext activeProperty value
+                                        |> Result.map
+                                            (\expanded ->
+                                                Dict.insert "@set" (ensureArray expanded) acc
+                                            )
+
+                                else if String.startsWith "@" expandedKey then
+                                    Ok acc
+
+                                else if expandedKey == "" then
+                                    Ok acc
+
+                                else
+                                    expandProperty activeContext key value
+                                        |> Result.map
+                                            (\expandedValues ->
+                                                case expandedValues of
+                                                    [] ->
+                                                        acc
+
+                                                    _ ->
+                                                        let
+                                                            containerMapping =
+                                                                Context.getTermDefinition key activeContext
+                                                                    |> Maybe.map .containerMapping
+                                                                    |> Maybe.withDefault []
+                                                        in
+                                                        if List.member "@list" containerMapping then
+                                                            Dict.insert expandedKey
+                                                                (Encode.object [ ( "@list", Encode.list identity expandedValues ) ])
+                                                                acc
+
+                                                        else
+                                                            let
+                                                                existing =
+                                                                    Dict.get expandedKey acc
+                                                                        |> Maybe.map valueToList
+                                                                        |> Maybe.withDefault []
+                                                            in
+                                                            Dict.insert expandedKey
+                                                                (Encode.list identity (existing ++ expandedValues))
+                                                                acc
+                                            )
                         )
             )
             (Ok Dict.empty)
@@ -421,20 +423,18 @@ expandReverseProperty activeContext value =
     case Decode.decodeValue (Decode.dict Decode.value) value of
         Ok reverseDict ->
             reverseDict
-                |> Dict.toList
-                |> List.foldl
-                    (\( key, val ) result ->
+                |> Dict.foldl
+                    (\key val result ->
                         result
                             |> Result.andThen
                                 (\acc ->
-                                    let
-                                        expandedKey =
-                                            Context.expandIri activeContext key { vocab = True, documentRelative = False }
-                                    in
                                     expand activeContext (Just key) val
                                         |> Result.map
                                             (\expanded ->
                                                 let
+                                                    expandedKey =
+                                                        Context.expandIri activeContext key { vocab = True, documentRelative = False }
+
                                                     expandedItems =
                                                         case classifyValue expanded of
                                                             ArrayValue items ->
@@ -462,7 +462,6 @@ expandReverseProperty activeContext value =
 
         Err _ ->
             Err "@reverse value must be an object"
-
 
 
 

@@ -1,6 +1,6 @@
-module JsonLd.Internal.NQuads.Serialize exposing (serialize, serializeQuad, serializeTerm)
+module JsonLd.Internal.NQuads.Serialize exposing (serialize, serializeQuad)
 
-import JsonLd.Rdf exposing (..)
+import JsonLd.Rdf exposing (Dataset, Literal, Quad, Term(..), xsdString)
 
 
 serialize : Dataset -> String
@@ -74,10 +74,6 @@ escapeString input =
 
 escapeChar : Char -> String
 escapeChar c =
-    let
-        code =
-            Char.toCode c
-    in
     case c of
         '\\' ->
             "\\\\"
@@ -101,10 +97,14 @@ escapeChar c =
             "\\f"
 
         _ ->
+            let
+                code =
+                    Char.toCode c
+            in
             if code <= 0x1F || code == 0x7F then
                 "\\u" ++ hexPad 4 code
 
-            else if code >= 0x010000 then
+            else if code >= 0x00010000 then
                 "\\U" ++ hexPad 8 code
 
             else

@@ -1,9 +1,4 @@
-module JsonLd exposing
-    ( expand
-    , toRdf
-    , toCanonicalNQuads
-    , toCanonicalNQuadsWith
-    )
+module JsonLd exposing (expand, toRdf, toCanonicalNQuads, toCanonicalNQuadsWith)
 
 {-| JSON-LD parsing, expansion, and canonicalization.
 
@@ -18,7 +13,6 @@ import JsonLd.Canonicalize as Canonicalize
 import JsonLd.Internal.Expansion.Context as Context
 import JsonLd.Internal.Expansion.Expand as Expand
 import JsonLd.Internal.Expansion.ToRdf as ToRdf
-import JsonLd.Internal.NQuads.Serialize as Serialize
 import JsonLd.Rdf exposing (Dataset)
 
 

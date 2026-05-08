@@ -1,6 +1,6 @@
 module JsonLd.Internal.NQuads.Parse exposing (parse)
 
-import JsonLd.Rdf exposing (..)
+import JsonLd.Rdf exposing (Dataset, Quad, Term(..), rdfLangString, xsdString)
 
 
 parse : String -> Result String Dataset

@@ -2,8 +2,8 @@ module NQuadsTest exposing (suite)
 
 import Expect
 import JsonLd.NQuads as NQuads
-import JsonLd.Rdf exposing (..)
-import Test exposing (..)
+import JsonLd.Rdf exposing (Term(..), rdfLangString, xsdString)
+import Test exposing (Test, describe, test)
 
 
 suite : Test
@@ -354,7 +354,7 @@ unicodeTests =
                         (Ok
                             [ { subject = Iri "http://example.org/s"
                               , predicate = "http://example.org/p"
-                              , object = LiteralTerm { value = "caf\u{00E9}", datatype = xsdString, language = Nothing }
+                              , object = LiteralTerm { value = "café", datatype = xsdString, language = Nothing }
                               , graph = Nothing
                               }
                             ]
@@ -366,7 +366,7 @@ unicodeTests =
                         (Ok
                             [ { subject = Iri "http://example.org/s"
                               , predicate = "http://example.org/p"
-                              , object = LiteralTerm { value = "\u{1F600}", datatype = xsdString, language = Nothing }
+                              , object = LiteralTerm { value = "😀", datatype = xsdString, language = Nothing }
                               , graph = Nothing
                               }
                             ]
